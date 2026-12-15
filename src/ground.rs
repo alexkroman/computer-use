@@ -52,7 +52,7 @@ pub fn load(manifest: &Path) -> Result<Vec<Item>> {
 
 /// Even-odd ray casting over a flat `[x, y, x, y, ...]` outline.
 pub fn in_polygon(outline: &[f64], x: f64, y: f64) -> bool {
-    let points: Vec<(f64, f64)> = outline.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+    let points: Vec<(f64, f64)> = outline.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect();
     let mut inside = false;
     let mut j = points.len().wrapping_sub(1);
     for i in 0..points.len() {
