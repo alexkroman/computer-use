@@ -112,6 +112,17 @@ fn with_secrets(action: &Action, secrets: &[String]) -> Action {
     }
 }
 
+/// `text` with every secret answer replaced by its placeholder, for anything
+/// that goes to the model, the terminal or the trajectory (an error from a
+/// failed `type`, say).
+fn scrub(text: &str, secrets: &[String]) -> String {
+    let mut text = text.to_string();
+    for (i, secret) in secrets.iter().enumerate().filter(|(_, s)| !s.is_empty()) {
+        text = text.replace(secret.as_str(), &secret_token(i + 1));
+    }
+    text
+}
+
 /// Questions a task may ask before it counts as needing the user outright.
 const MAX_QUESTIONS: usize = 3;
 
@@ -667,7 +678,8 @@ pub async fn run_task(
                 _ => {}
             }
             if let Err(e) = result {
-                failure = Some(if batch.len() > 1 { format!("Action {} ({}) failed: {e:#}.", i + 1, describe(action)) } else { format!("Your last action failed: {e:#}.") });
+                let e = scrub(&format!("{e:#}"), &secrets);
+                failure = Some(if batch.len() > 1 { format!("Action {} ({}) failed: {e}.", i + 1, describe(action)) } else { format!("Your last action failed: {e}.") });
                 break;
             }
         }
@@ -828,6 +840,7 @@ mod tests {
         let plain = Action::Type { text: "hello".into() };
         assert_eq!(with_secrets(&plain, &secrets), plain);
         assert_eq!(describe(&Action::Type { text: "{{secret_1}}".into() }), "type \"{{secret_1}}\"", "logs keep the placeholder");
+        assert_eq!(scrub("xdotool type hunter2 failed", &secrets), "xdotool type {{secret_1}} failed");
     }
 
     #[test]
