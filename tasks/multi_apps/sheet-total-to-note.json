@@ -1,0 +1,50 @@
+{
+  "id": "sheet-total-to-note",
+  "snapshot": "multi_apps",
+  "instruction": "Work out the total of the amounts in the open spreadsheet and save it in a new text file named total.txt in my Documents folder. The file should contain just the number.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "sales.ods",
+            "path": "~/Documents/sales.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/sales.ods",
+        "wait": 9
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc",
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "vm_file",
+      "path": "~/Documents/total.txt"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "6100"
+      }
+    }
+  }
+}

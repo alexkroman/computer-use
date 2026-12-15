@@ -1,0 +1,46 @@
+{
+  "id": "product-of-numbers",
+  "snapshot": "multi_apps",
+  "instruction": "The file numbers.txt in my Documents folder contains two numbers. Save their product, as a single number, in a new file named product.txt in the Documents folder.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/numbers.txt",
+        "content": "48\n125\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/numbers.txt",
+        "wait": 2
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "galculator",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "text_editor",
+    "calculator"
+  ],
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "vm_file",
+      "path": "~/Documents/product.txt"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "6000"
+      }
+    }
+  }
+}

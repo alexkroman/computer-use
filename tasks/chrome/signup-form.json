@@ -1,0 +1,38 @@
+{
+  "id": "signup-form",
+  "snapshot": "chrome",
+  "instruction": "On the sign-up page, create an account for Ada Lovelace with the email ada@example.com on the Pro plan. Accept the terms, do not subscribe to the newsletter, and submit the form.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/signup.html",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_file",
+      "path": "~/submitted.json"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "{\"_form\": \"/signup\", \"email\": \"ada@example.com\", \"name\": \"Ada Lovelace\", \"plan\": \"pro\", \"terms\": \"accepted\"}"
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "id": "restrict-permissions",
+  "snapshot": "os",
+  "instruction": "Change the permissions of the file secrets.txt in my Documents folder so that only I can read and write it, and nobody else has any access.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/secrets.txt",
+        "content": "token\n"
+      }
+    },
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "chmod 644 ~/Documents/secrets.txt"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "stat -c %a ~/Documents/secrets.txt"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "600"
+      }
+    }
+  }
+}

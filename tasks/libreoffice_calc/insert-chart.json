@@ -1,0 +1,42 @@
+{
+  "id": "insert-chart",
+  "snapshot": "libreoffice_calc",
+  "instruction": "Create a bar chart of the amounts by item from the data in the open spreadsheet, and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "sales.ods",
+            "path": "~/Documents/sales.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/sales.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py has-chart ~/Documents/sales.ods"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "yes"
+      }
+    }
+  }
+}

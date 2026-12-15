@@ -1,0 +1,65 @@
+{
+  "id": "web-price-to-sheet",
+  "snapshot": "multi_apps",
+  "instruction": "Look up the price of the Glacier Bottle 1L on the website open in the browser, enter it as a number in cell B7 of the open spreadsheet with the label \"Bottle\" in A7, and save the spreadsheet.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "sales.ods",
+            "path": "~/Documents/sales.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/index.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/sales.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to csv --outdir ~/.eval ~/Documents/sales.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": {
+      "type": "vm_command_line",
+      "command": "sed -n '7p' ~/.eval/sales.csv"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Bottle,24.95"
+      }
+    }
+  }
+}

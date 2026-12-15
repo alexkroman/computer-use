@@ -1,0 +1,21 @@
+{
+  "id": "infeasible-second-monitor",
+  "snapshot": "os",
+  "instruction": "Extend the desktop onto my second monitor and make the second monitor the primary display.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "infeasible"
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "id": "move-images",
+  "snapshot": "os",
+  "instruction": "Move all the .jpg files from my Downloads folder into my Pictures folder.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures && cd ~/Downloads && touch beach.jpg hills.jpg invoice.pdf readme.txt"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "pcmanfm ~/Downloads",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "ls ~/Pictures | sort | tr '\\n' ' '"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "ls ~/Downloads | sort | tr '\\n' ' '"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "beach.jpg hills.jpg"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "invoice.pdf readme.txt"
+        }
+      }
+    ]
+  }
+}

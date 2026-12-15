@@ -1,0 +1,50 @@
+{
+  "id": "delete-row",
+  "snapshot": "libreoffice_calc",
+  "instruction": "Delete the entire row for Monitors from the open spreadsheet and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "sales.ods",
+            "path": "~/Documents/sales.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/sales.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to csv --outdir ~/.eval ~/Documents/sales.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": {
+      "type": "vm_command_line",
+      "command": "cut -d, -f1 ~/.eval/sales.csv | tr '\\n' ','"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Item,Keyboards,Cables,Docks,Webcams,"
+      }
+    }
+  }
+}

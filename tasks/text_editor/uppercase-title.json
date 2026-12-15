@@ -1,0 +1,38 @@
+{
+  "id": "uppercase-title",
+  "snapshot": "text_editor",
+  "instruction": "Change the first line of the open file to all capital letters, leave the rest unchanged, and save.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/readme.txt",
+        "content": "release notes\nFixed the login bug.\nAdded dark mode.\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/readme.txt",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "grep -v '^$' ~/Documents/readme.txt | tr '\\n' '|'"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "RELEASE NOTES|Fixed the login bug.|Added dark mode.|"
+      }
+    }
+  }
+}

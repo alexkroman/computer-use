@@ -1,0 +1,31 @@
+{
+  "id": "mkdir-in-documents",
+  "snapshot": "os",
+  "instruction": "Create a new folder named \"projects\" inside the Documents folder in my home directory.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "test -d ~/Documents/projects && echo yes"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "yes"
+      }
+    }
+  }
+}

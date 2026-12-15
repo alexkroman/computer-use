@@ -1,0 +1,57 @@
+{
+  "id": "append-bashrc",
+  "snapshot": "os",
+  "instruction": "Add the line `export EDITOR=nano` to the end of the .bashrc file in my home directory, keeping what is already there.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/.bashrc",
+        "content": "# my shell settings\nalias ll='ls -l'\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "check_include_exclude"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "tail -n 1 ~/.bashrc"
+      },
+      {
+        "type": "vm_file",
+        "path": "~/.bashrc"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "export EDITOR=nano"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "include": [
+            "alias ll='ls -l'"
+          ]
+        }
+      }
+    ]
+  }
+}

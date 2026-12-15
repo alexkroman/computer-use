@@ -1,0 +1,55 @@
+{
+  "id": "save-copy",
+  "snapshot": "text_editor",
+  "instruction": "Save a copy of the open file as agenda-backup.txt in the same folder, without changing its contents.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/agenda.txt",
+        "content": "1. Budget\n2. Hiring\n3. Roadmap\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/agenda.txt",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "cat ~/Documents/agenda-backup.txt | tr '\\n' '|'"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "cat ~/Documents/agenda.txt | tr '\\n' '|'"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "1. Budget|2. Hiring|3. Roadmap|"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "1. Budget|2. Hiring|3. Roadmap|"
+        }
+      }
+    ]
+  }
+}

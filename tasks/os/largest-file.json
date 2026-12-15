@@ -1,0 +1,36 @@
+{
+  "id": "largest-file",
+  "snapshot": "os",
+  "instruction": "Which file in my Documents folder is the largest? Answer with just the file name.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "cd ~/Documents && head -c 2000 /dev/zero > alpha.dat && head -c 90000 /dev/zero > bravo.dat && head -c 41000 /dev/zero > charlie.dat"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "pcmanfm ~/Documents",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "fuzzy_match",
+    "result": {
+      "type": "answer"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "bravo.dat"
+      }
+    }
+  }
+}

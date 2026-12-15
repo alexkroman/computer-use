@@ -1,0 +1,42 @@
+{
+  "id": "landscape",
+  "snapshot": "libreoffice_writer",
+  "instruction": "Change the page orientation of the open document to landscape and save it.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "letter.odt",
+            "path": "~/Documents/letter.odt"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --writer ~/Documents/letter.odt",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_writer"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py orientation ~/Documents/letter.odt"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "landscape"
+      }
+    }
+  }
+}

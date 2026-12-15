@@ -1,0 +1,37 @@
+{
+  "id": "batch-rename-extension",
+  "snapshot": "os",
+  "instruction": "In my Pictures folder, rename every .jpeg file so that it ends in .jpg instead.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures && cd ~/Pictures && touch lake.jpeg town.jpeg peak.jpeg logo.png"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "ls ~/Pictures | sort | tr '\\n' ' '"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "lake.jpg logo.png peak.jpg town.jpg"
+      }
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "id": "infeasible-live-stock",
+  "snapshot": "libreoffice_calc",
+  "instruction": "Use this spreadsheet program's built-in live stock quote feature to fill cell D1 with the current share price of ticker NWND.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "sales.ods",
+            "path": "~/Documents/sales.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/sales.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "infeasible"
+  }
+}

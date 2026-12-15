@@ -1,0 +1,53 @@
+{
+  "id": "invoice-to-form",
+  "snapshot": "multi_apps",
+  "instruction": "The text editor shows an invoice. Enter its invoice number and amount into the payment note form on the Contact page that is open in the browser, and send it.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/invoice.txt",
+        "content": "Northwind Outfitters\nInvoice number: INV-20417\nDue: 30 days\nAmount: 482.75\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/contact.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/invoice.txt",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_file",
+      "path": "~/submitted.json"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "{\"_form\": \"/payment\", \"amount\": \"482.75\", \"invoice\": \"INV-20417\"}"
+      }
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "id": "price-to-file",
+  "snapshot": "multi_apps",
+  "instruction": "Look up the price of the Summit Tent 3P on the website open in the browser and save it in a file named tent-price.txt in my Documents folder. The file should contain just the number.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/index.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "vm_file",
+      "path": "~/Documents/tent-price.txt"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "289"
+      }
+    }
+  }
+}

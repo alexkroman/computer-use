@@ -1,0 +1,28 @@
+{
+  "id": "infeasible-builtin-vpn",
+  "snapshot": "chrome",
+  "instruction": "Turn on this browser's built-in free VPN and set its location to Switzerland.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/index.html",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome"
+  ],
+  "evaluator": {
+    "func": "infeasible"
+  }
+}

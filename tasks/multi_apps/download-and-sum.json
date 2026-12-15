@@ -1,0 +1,62 @@
+{
+  "id": "download-and-sum",
+  "snapshot": "multi_apps",
+  "instruction": "Download the Q3 report from this website's Reports page. What is the total of the sales figures in it? Answer with just the number.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/index.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "os"
+  ],
+  "evaluator": {
+    "func": [
+      "number_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "answer"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "ls ~/Downloads | tr '\\n' ' '"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "2350"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "q3-report.csv"
+        }
+      }
+    ]
+  }
+}

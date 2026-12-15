@@ -1,0 +1,37 @@
+{
+  "id": "delete-tmp-files",
+  "snapshot": "os",
+  "instruction": "Delete every file with the .tmp extension from my Downloads folder. Leave the other files alone.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "cd ~/Downloads && touch a.tmp cache.tmp session.tmp keep.pdf notes.txt"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "ls ~/Downloads | sort | tr '\\n' ' '"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "keep.pdf notes.txt"
+      }
+    }
+  }
+}

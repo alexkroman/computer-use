@@ -1,0 +1,38 @@
+{
+  "id": "rename-file",
+  "snapshot": "os",
+  "instruction": "In the Documents folder, rename the file draft.txt to final.txt.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/draft.txt",
+        "content": "first draft\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "pcmanfm ~/Documents",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "ls ~/Documents"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "final.txt"
+      }
+    }
+  }
+}

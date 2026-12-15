@@ -1,0 +1,44 @@
+{
+  "id": "rename-sheet",
+  "snapshot": "libreoffice_calc",
+  "instruction": "Rename the sheet in the open spreadsheet to \"Q1 Sales\" and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "sales.ods",
+            "path": "~/Documents/sales.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/sales.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "check_include_exclude",
+    "result": {
+      "type": "vm_command_line",
+      "command": "unzip -p ~/Documents/sales.ods content.xml | grep -o 'table:name=\"[^\"]*\"'"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "include": [
+          "table:name=\"Q1 Sales\""
+        ]
+      }
+    }
+  }
+}

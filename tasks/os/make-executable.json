@@ -1,0 +1,44 @@
+{
+  "id": "make-executable",
+  "snapshot": "os",
+  "instruction": "Make the script backup.sh in my Documents folder executable.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/backup.sh",
+        "content": "#!/bin/sh\necho backing up\n"
+      }
+    },
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "chmod 644 ~/Documents/backup.sh"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "test -x ~/Documents/backup.sh && echo yes"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "yes"
+      }
+    }
+  }
+}

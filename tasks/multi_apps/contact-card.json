@@ -1,0 +1,46 @@
+{
+  "id": "contact-card",
+  "snapshot": "multi_apps",
+  "instruction": "Create a file named contact.txt in my Documents folder containing two lines: the support email address and the support phone number from this website's Contact page, in that order.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/index.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "grep -v '^$' ~/Documents/contact.txt | tr -d ' ' | tr '\\n' '|'"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "help@northwind.example|555-0142|"
+      }
+    }
+  }
+}

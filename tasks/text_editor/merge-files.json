@@ -1,0 +1,45 @@
+{
+  "id": "merge-files",
+  "snapshot": "text_editor",
+  "instruction": "Append the full contents of part2.txt in my Documents folder to the end of the open file part1.txt and save part1.txt.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/part1.txt",
+        "content": "alpha\nbeta\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/part2.txt",
+        "content": "gamma\ndelta\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/part1.txt",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "grep -v '^$' ~/Documents/part1.txt | tr '\\n' ','"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "alpha,beta,gamma,delta,"
+      }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "id": "copy-to-backup",
+  "snapshot": "os",
+  "instruction": "Copy report.txt from my Documents folder into a folder named Backup in my home directory. Create the Backup folder if it does not exist, and keep the original file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/report.txt",
+        "content": "Q3 revenue up 12 percent\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "test -f ~/Documents/report.txt && cat ~/Backup/report.txt"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Q3 revenue up 12 percent"
+      }
+    }
+  }
+}

@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""State getters for evaluators: read facts out of OpenDocument files and
+Chromium's Preferences. Each prints one short line; a missing file or
+property prints nothing, so the metric simply fails."""
+import json, os, sys, zipfile
+import xml.etree.ElementTree as ET
+
+NS = {
+    "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+    "style": "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
+    "text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+    "table": "urn:oasis:names:tc:opendocument:xmlns:table:1.0",
+    "fo": "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",
+    "draw": "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0",
+    "config": "urn:oasis:names:tc:opendocument:xmlns:config:1.0",
+}
+
+
+def q(name):
+    prefix, local = name.split(":")
+    return "{%s}%s" % (NS[prefix], local)
+
+
+def part(path, name):
+    with zipfile.ZipFile(os.path.expanduser(path)) as z:
+        return ET.fromstring(z.read(name))
+
+
+def styles_of(path):
+    """style name -> {property: value}, following parent styles."""
+    raw = {}
+    for name in ("styles.xml", "content.xml"):
+        for style in part(path, name).iter(q("style:style")):
+            props = {}
+            for child in style:
+                for key, value in child.attrib.items():
+                    props[key.split("}")[1]] = value
+            raw[style.get(q("style:name"))] = (style.get(q("style:parent-style-name")), props)
+
+    def resolve(name, seen=()):
+        if name not in raw or name in seen:
+            return {}
+        parent, props = raw[name]
+        merged = dict(resolve(parent, seen + (name,)))
+        merged.update(props)
+        return merged
+
+    return {name: resolve(name) for name in raw}
+
+
+def text_of(node):
+    return "".join(node.itertext())
+
+
+def paragraphs(path):
+    body = part(path, "content.xml")
+    return [p for p in body.iter() if p.tag in (q("text:p"), q("text:h"))]
+
+
+def text_prop(path, needle, prop):
+    """The property on the innermost styled run that contains `needle`."""
+    styles = styles_of(path)
+    for p in paragraphs(path):
+        if needle not in text_of(p):
+            continue
+        for span in p.iter(q("text:span")):
+            if needle in text_of(span):
+                value = styles.get(span.get(q("text:style-name")), {}).get(prop)
+                if value:
+                    return value
+        return styles.get(p.get(q("text:style-name")), {}).get(prop, "")
+    return ""
+
+
+def rows(path, sheet=0):
+    table = list(part(path, "content.xml").iter(q("table:table")))[sheet]
+    return table, [r for r in table.iter(q("table:table-row"))]
+
+
+def main():
+    cmd, args = sys.argv[1], sys.argv[2:]
+    if cmd == "sheets":
+        print(",".join(t.get(q("table:name")) for t in part(args[0], "content.xml").iter(q("table:table"))))
+    elif cmd == "text-prop":  # FILE NEEDLE PROPERTY, e.g. font-weight, font-size, text-align
+        print(text_prop(args[0], args[1], args[2]))
+    elif cmd == "row-bold":  # FILE ROW(1-based): yes when every filled cell in the row is bold
+        styles = styles_of(args[0])
+        _, all_rows = rows(args[0])
+        row = all_rows[int(args[1]) - 1]
+        cells = [c for c in row.iter(q("table:table-cell")) if text_of(c).strip()]
+        default = row.get(q("table:default-cell-style-name"))
+        bold = [styles.get(c.get(q("table:style-name")) or default, {}).get("font-weight") == "bold" for c in cells]
+        print("yes" if cells and all(bold) else "no")
+    elif cmd == "frozen-rows":  # FILE: number of rows frozen at the top of the first sheet
+        root = part(args[0], "settings.xml")
+        items = {i.get(q("config:name")): (i.text or "") for i in root.iter(q("config:config-item"))}
+        print(items.get("VerticalSplitPosition", "0") if items.get("VerticalSplitMode") == "2" else "0")
+    elif cmd == "orientation":
+        for node in part(args[0], "styles.xml").iter(q("style:page-layout-properties")):
+            print(node.get(q("style:print-orientation"), "portrait"))
+            break
+    elif cmd == "has-chart":
+        with zipfile.ZipFile(os.path.expanduser(args[0])) as z:
+            charts = [n for n in z.namelist() if n.startswith("Object") and n.endswith("content.xml")]
+        print("yes" if charts else "no")
+    elif cmd == "text-table":  # FILE: COLUMNSxROWS of the first table in a text document
+        for table in part(args[0], "content.xml").iter(q("table:table")):
+            columns = 0
+            for col in table.findall(q("table:table-column")):
+                columns += int(col.get(q("table:number-columns-repeated"), "1"))
+            print("%dx%d" % (columns, len(list(table.iter(q("table:table-row"))))))
+            break
+    elif cmd == "chrome-pref":  # DOTTED.KEY in the browser profile's Preferences
+        prefs = json.load(open(os.path.expanduser("~/.chrome-profile/Default/Preferences")))
+        for key in args[0].split("."):
+            prefs = prefs.get(key, {}) if isinstance(prefs, dict) else {}
+        print(json.dumps(prefs) if prefs != {} else "")
+    else:
+        sys.exit("unknown command " + cmd)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, KeyError, IndexError, zipfile.BadZipFile, ET.ParseError, json.JSONDecodeError):
+        pass

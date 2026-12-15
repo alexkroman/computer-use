@@ -1,0 +1,50 @@
+{
+  "id": "sort-by-price",
+  "snapshot": "libreoffice_calc",
+  "instruction": "Sort the rows of the open spreadsheet by the Price column from lowest to highest, keeping the header row at the top, and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "inventory.ods",
+            "path": "~/Documents/inventory.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/inventory.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to csv --outdir ~/.eval ~/Documents/inventory.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": {
+      "type": "vm_command_line",
+      "command": "cut -d, -f1 ~/.eval/inventory.csv | tr '\\n' ','"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Product,Folder,Pen,Notebook,Stapler,"
+      }
+    }
+  }
+}

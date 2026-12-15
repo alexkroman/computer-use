@@ -1,0 +1,38 @@
+{
+  "id": "append-line",
+  "snapshot": "text_editor",
+  "instruction": "Add a new last line containing the word Milk to the open shopping list and save it.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/shopping.txt",
+        "content": "Eggs\nBread\nCoffee\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/shopping.txt",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "grep -v '^$' ~/Documents/shopping.txt | tr '\\n' ','"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Eggs,Bread,Coffee,Milk,"
+      }
+    }
+  }
+}

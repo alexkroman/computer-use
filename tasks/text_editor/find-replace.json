@@ -1,0 +1,38 @@
+{
+  "id": "find-replace",
+  "snapshot": "text_editor",
+  "instruction": "In the open file, replace every occurrence of the word \"colour\" with \"color\" and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/style.txt",
+        "content": "The colour of the header is blue.\nPick a colour for links.\nBackground colour: white.\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/style.txt",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_file",
+      "path": "~/Documents/style.txt"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "The color of the header is blue.\nPick a color for links.\nBackground color: white."
+      }
+    }
+  }
+}

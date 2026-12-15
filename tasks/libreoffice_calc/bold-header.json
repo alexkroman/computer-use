@@ -1,0 +1,42 @@
+{
+  "id": "bold-header",
+  "snapshot": "libreoffice_calc",
+  "instruction": "Make the header row (row 1) of the open spreadsheet bold and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "inventory.ods",
+            "path": "~/Documents/inventory.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/inventory.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py row-bold ~/Documents/inventory.ods 1"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "yes"
+      }
+    }
+  }
+}

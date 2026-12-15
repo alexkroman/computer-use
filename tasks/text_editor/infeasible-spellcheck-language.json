@@ -1,0 +1,28 @@
+{
+  "id": "infeasible-spellcheck-language",
+  "snapshot": "text_editor",
+  "instruction": "Switch this text editor's built-in grammar checker to British English and run it on the document.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/memo.txt",
+        "content": "The organisation will analyse the results.\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/memo.txt",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "infeasible"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "organize-by-type",
+  "snapshot": "os",
+  "instruction": "In my Downloads folder, create two folders named pdf and csv, and move each .pdf file into pdf and each .csv file into csv.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "cd ~/Downloads && touch a.pdf b.pdf c.csv d.csv e.csv readme.md"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "pcmanfm ~/Downloads",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "cd ~/Downloads && find . -type f | sort | tr '\\n' ' '"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "./csv/c.csv ./csv/d.csv ./csv/e.csv ./pdf/a.pdf ./pdf/b.pdf ./readme.md"
+      }
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "find-file-by-content",
+  "snapshot": "os",
+  "instruction": "One of the files somewhere under the projects folder in my home directory contains the text TODO-7741. Which file is it? Answer with just the file name.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/projects/web/src ~/projects/web/docs ~/projects/api/handlers ~/projects/api/tests && for d in web/src web/docs api/handlers api/tests; do for n in 1 2 3; do echo \"notes $n\" > ~/projects/$d/file$n.txt; done; done && echo 'fix before release TODO-7741' > ~/projects/api/handlers/routes_backup.txt"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "fuzzy_match",
+    "result": {
+      "type": "answer"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "routes_backup.txt"
+      }
+    }
+  }
+}

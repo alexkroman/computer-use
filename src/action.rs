@@ -1,0 +1,271 @@
+//! The agent's actions and how they are read out of a model reply.
+
+use crate::llm::Completion;
+use serde_json::Value;
+
+/// A point on the model's 1000x1000 grid over the screenshot.
+pub type GridPoint = (f64, f64);
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    Click { at: GridPoint, button: crate::computer::Button, count: u32 },
+    MouseMove { at: GridPoint },
+    Drag { from: GridPoint, to: GridPoint },
+    /// `amount` is in wheel notches; positive scrolls up.
+    Scroll { at: Option<GridPoint>, amount: i32, horizontal: bool },
+    Type { text: String },
+    Key { keys: Vec<String> },
+    Wait { seconds: f64 },
+    Open { target: String },
+    Terminate { success: bool, answer: Option<String> },
+}
+
+fn number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+fn point(value: Option<&Value>) -> Option<GridPoint> {
+    match value? {
+        Value::Array(items) if items.len() >= 2 => Some((number(&items[0])?, number(&items[1])?)),
+        // "[512, 300]" or "512, 300" as a string.
+        Value::String(s) => {
+            let nums: Vec<f64> = s
+                .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+                .filter_map(|p| p.parse().ok())
+                .collect();
+            (nums.len() >= 2).then(|| (nums[0], nums[1]))
+        }
+        _ => None,
+    }
+}
+
+fn text(args: &Value, names: &[&str]) -> Option<String> {
+    names.iter().find_map(|n| args.get(*n).and_then(Value::as_str)).map(str::to_string)
+}
+
+/// Builds an action from a `computer_use` call's arguments.
+pub fn from_args(args: &Value) -> Result<Action, String> {
+    use crate::computer::Button;
+    let name = args.get("action").and_then(Value::as_str).ok_or("missing \"action\"")?;
+    let at = point(args.get("coordinate"));
+    let need_at = || at.ok_or_else(|| format!("{name} needs \"coordinate\": [x, y]"));
+    let click = |button, count| Ok(Action::Click { at: need_at()?, button, count });
+    match name {
+        "left_click" | "click" => click(Button::Left, 1),
+        "right_click" => click(Button::Right, 1),
+        "middle_click" => click(Button::Middle, 1),
+        "double_click" => click(Button::Left, 2),
+        "triple_click" => click(Button::Left, 3),
+        "mouse_move" | "move" | "hover" => Ok(Action::MouseMove { at: need_at()? }),
+        "left_click_drag" | "drag" => {
+            let from = point(args.get("start_coordinate"))
+                .ok_or("left_click_drag needs \"start_coordinate\": [x, y]")?;
+            Ok(Action::Drag { from, to: need_at()? })
+        }
+        "scroll" | "hscroll" => {
+            let raw = args.get("pixels").or_else(|| args.get("amount")).and_then(number).unwrap_or(-5.0);
+            // Models trained on pixel deltas send hundreds; treat those as pixels.
+            let notches = if raw.abs() > 30.0 { raw / 60.0 } else { raw };
+            let amount = (notches.round() as i32).clamp(-30, 30);
+            let amount = if amount == 0 { raw.signum() as i32 } else { amount };
+            Ok(Action::Scroll { at, amount, horizontal: name == "hscroll" })
+        }
+        "type" | "write" => {
+            let text = text(args, &["text", "content"]).ok_or("type needs \"text\"")?;
+            Ok(Action::Type { text })
+        }
+        "key" | "hotkey" | "press" => {
+            let keys = match args.get("keys").or_else(|| args.get("key")) {
+                Some(Value::Array(items)) => {
+                    items.iter().filter_map(|k| k.as_str().map(str::to_string)).collect::<Vec<_>>()
+                }
+                Some(Value::String(s)) => vec![s.clone()],
+                _ => Vec::new(),
+            };
+            if keys.is_empty() {
+                return Err("key needs \"keys\": [\"ctrl\", \"c\"]".into());
+            }
+            Ok(Action::Key { keys })
+        }
+        "wait" => {
+            let seconds = args.get("time").or_else(|| args.get("seconds")).and_then(number).unwrap_or(1.0);
+            Ok(Action::Wait { seconds: seconds.clamp(0.1, 10.0) })
+        }
+        "open_app" | "open" => {
+            let target = text(args, &["app", "name", "target", "text"]).ok_or("open_app needs \"app\"")?;
+            Ok(Action::Open { target })
+        }
+        "terminate" | "done" | "answer" => {
+            let status = text(args, &["status"]).unwrap_or_else(|| "success".into());
+            let success = !matches!(status.to_ascii_lowercase().as_str(), "failure" | "fail" | "failed" | "infeasible");
+            Ok(Action::Terminate { success, answer: text(args, &["answer", "text"]) })
+        }
+        other => Err(format!("unknown action {other:?}")),
+    }
+}
+
+/// The JSON object that starts at `start` (which must be a `{`), found by
+/// brace matching outside strings.
+fn json_object_at(text: &str, start: usize) -> Option<&str> {
+    let bytes = text.as_bytes();
+    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    for (i, &b) in bytes.iter().enumerate().skip(start) {
+        if in_string {
+            match b {
+                _ if escaped => escaped = false,
+                b'\\' => escaped = true,
+                b'"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&text[start..=i]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// What a reply asked for: the model's stated reasoning and one action.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decision {
+    pub thought: String,
+    pub action: Result<Action, String>,
+    /// The call as it is replayed to the model in later turns.
+    pub call_json: Value,
+}
+
+/// Reads the decision out of a reply. Providers differ: some parse
+/// `<tool_call>` into `tool_calls`, others leave it in the text.
+pub fn decide(completion: &Completion) -> Decision {
+    let mut thought = completion.content.clone();
+    let mut args: Option<Value> = completion.tool_calls.first().map(|(_, a)| a.clone());
+    if args.is_none() {
+        let content = &completion.content;
+        let search_from = content.find("<tool_call>").map(|i| i + "<tool_call>".len());
+        let starts: Vec<usize> = match search_from {
+            Some(from) => content[from..].find('{').map(|i| from + i).into_iter().collect(),
+            // No tag: take the last object that parses and names an action.
+            None => content.match_indices('{').map(|(i, _)| i).collect(),
+        };
+        for start in starts {
+            let Some(raw) = json_object_at(content, start) else { continue };
+            let Ok(value) = serde_json::from_str::<Value>(raw) else { continue };
+            let candidate = value.get("arguments").cloned().unwrap_or(value);
+            let candidate = match candidate {
+                Value::String(s) => serde_json::from_str(&s).unwrap_or(Value::Null),
+                v => v,
+            };
+            if candidate.get("action").is_some() {
+                thought = content[..content.find("<tool_call>").unwrap_or(start)].to_string();
+                args = Some(candidate);
+                if search_from.is_some() {
+                    break;
+                }
+            }
+        }
+    }
+    let thought = thought
+        .replace("```json", "")
+        .replace("```", "")
+        .trim()
+        .trim_start_matches("Thought:")
+        .trim()
+        .to_string();
+    let thought = if thought.is_empty() { completion.reasoning.trim().to_string() } else { thought };
+    match args {
+        Some(args) => Decision { thought, action: from_args(&args), call_json: args },
+        None => Decision {
+            thought,
+            action: Err("no <tool_call> found in the reply".into()),
+            call_json: Value::Null,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::computer::Button;
+    use serde_json::json;
+
+    fn reply(content: &str) -> Completion {
+        Completion { content: content.to_string(), ..Default::default() }
+    }
+
+    #[test]
+    fn reads_tagged_call_from_text() {
+        let d = decide(&reply(
+            "Thought: the Save button is visible.\n<tool_call>\n{\"name\": \"computer_use\", \"arguments\": {\"action\": \"left_click\", \"coordinate\": [558, 437]}}\n</tool_call>",
+        ));
+        assert_eq!(d.thought, "the Save button is visible.");
+        assert_eq!(d.action, Ok(Action::Click { at: (558.0, 437.0), button: Button::Left, count: 1 }));
+    }
+
+    #[test]
+    fn reads_provider_parsed_call() {
+        let c = Completion {
+            content: "Typing the name.".into(),
+            tool_calls: vec![("computer_use".into(), json!({"action": "type", "text": "hello {world}"}))],
+            ..Default::default()
+        };
+        let d = decide(&c);
+        assert_eq!(d.action, Ok(Action::Type { text: "hello {world}".into() }));
+        assert_eq!(d.thought, "Typing the name.");
+    }
+
+    #[test]
+    fn braces_inside_strings_do_not_end_the_object() {
+        let d = decide(&reply(
+            "<tool_call>{\"name\":\"computer_use\",\"arguments\":{\"action\":\"type\",\"text\":\"a } b \\\" {\"}}</tool_call>",
+        ));
+        assert_eq!(d.action, Ok(Action::Type { text: "a } b \" {".into() }));
+    }
+
+    #[test]
+    fn untagged_json_still_works() {
+        let d = decide(&reply("```json\n{\"action\": \"key\", \"keys\": [\"ctrl\", \"s\"]}\n```"));
+        assert_eq!(d.action, Ok(Action::Key { keys: vec!["ctrl".into(), "s".into()] }));
+    }
+
+    #[test]
+    fn terminate_statuses() {
+        let ok = from_args(&json!({"action": "terminate", "status": "success", "answer": "42"}));
+        assert_eq!(ok, Ok(Action::Terminate { success: true, answer: Some("42".into()) }));
+        let no = from_args(&json!({"action": "terminate", "status": "failure"}));
+        assert_eq!(no, Ok(Action::Terminate { success: false, answer: None }));
+    }
+
+    #[test]
+    fn scroll_accepts_notches_and_pixels() {
+        let notches = from_args(&json!({"action": "scroll", "coordinate": [500, 500], "pixels": -5}));
+        assert_eq!(notches, Ok(Action::Scroll { at: Some((500.0, 500.0)), amount: -5, horizontal: false }));
+        let pixels = from_args(&json!({"action": "scroll", "pixels": 600}));
+        assert_eq!(pixels, Ok(Action::Scroll { at: None, amount: 10, horizontal: false }));
+    }
+
+    #[test]
+    fn reports_what_is_missing() {
+        assert!(from_args(&json!({"action": "left_click"})).unwrap_err().contains("coordinate"));
+        assert!(decide(&reply("I will click the button.")).action.is_err());
+        assert!(from_args(&json!({"action": "teleport"})).unwrap_err().contains("unknown action"));
+    }
+
+    #[test]
+    fn coordinates_as_strings() {
+        let a = from_args(&json!({"action": "double_click", "coordinate": "[120, 88]"}));
+        assert_eq!(a, Ok(Action::Click { at: (120.0, 88.0), button: Button::Left, count: 2 }));
+    }
+}

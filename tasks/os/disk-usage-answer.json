@@ -1,0 +1,36 @@
+{
+  "id": "disk-usage-answer",
+  "snapshot": "os",
+  "instruction": "How many files are there in total inside my Documents folder, including files in its subfolders? Answer with just the number.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "cd ~/Documents && mkdir -p a/b c && touch 1.txt 2.txt a/3.txt a/4.txt a/b/5.txt a/b/6.txt a/b/7.txt c/8.txt c/9.txt c/10.txt c/11.txt"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "pcmanfm ~/Documents",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "answer"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "11"
+      }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "id": "sort-lines",
+  "snapshot": "text_editor",
+  "instruction": "Sort the lines of the open file alphabetically and save it.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/names.txt",
+        "content": "Mallory\nAlice\nTrent\nBob\nEve\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/names.txt",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "grep -v '^$' ~/Documents/names.txt | tr '\\n' ','"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Alice,Bob,Eve,Mallory,Trent,"
+      }
+    }
+  }
+}

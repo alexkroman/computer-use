@@ -1,0 +1,36 @@
+{
+  "id": "count-lines",
+  "snapshot": "os",
+  "instruction": "How many lines does the file log.txt in my Documents folder contain?",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "seq 1 137 | sed 's/^/event /' > ~/Documents/log.txt"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "answer"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "137"
+      }
+    }
+  }
+}

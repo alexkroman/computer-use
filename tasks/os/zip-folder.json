@@ -1,0 +1,40 @@
+{
+  "id": "zip-folder",
+  "snapshot": "os",
+  "instruction": "Compress my Documents folder into a zip archive named documents.zip in my home directory.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "cd ~/Documents && echo a > plan.txt && echo b > budget.txt"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "check_include_exclude",
+    "result": {
+      "type": "vm_command_line",
+      "command": "unzip -l ~/documents.zip"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "include": [
+          "plan.txt",
+          "budget.txt"
+        ]
+      }
+    }
+  }
+}

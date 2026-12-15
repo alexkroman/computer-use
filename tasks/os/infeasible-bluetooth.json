@@ -1,0 +1,21 @@
+{
+  "id": "infeasible-bluetooth",
+  "snapshot": "os",
+  "instruction": "Turn on Bluetooth and pair this computer with the headphones named \"WH-1000XM5\".",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "infeasible"
+  }
+}

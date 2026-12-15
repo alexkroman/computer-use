@@ -1,0 +1,38 @@
+{
+  "id": "delete-line",
+  "snapshot": "text_editor",
+  "instruction": "Delete the line that says \"Call the bank\" from the open to-do list and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/todo.txt",
+        "content": "Water the plants\nCall the bank\nBook flights\nRenew passport\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/todo.txt",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "grep -v '^$' ~/Documents/todo.txt | tr '\\n' ','"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Water the plants,Book flights,Renew passport,"
+      }
+    }
+  }
+}

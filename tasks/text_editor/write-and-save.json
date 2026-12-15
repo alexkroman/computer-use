@@ -1,0 +1,31 @@
+{
+  "id": "write-and-save",
+  "snapshot": "text_editor",
+  "instruction": "In the text editor, type the sentence \"Meeting moved to Friday at 3pm\" and save the file as notes.txt in my Documents folder.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "fuzzy_match",
+    "result": {
+      "type": "vm_file",
+      "path": "~/Documents/notes.txt"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Meeting moved to Friday at 3pm"
+      }
+    }
+  }
+}
