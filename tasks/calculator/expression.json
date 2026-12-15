@@ -1,0 +1,30 @@
+{
+  "id": "expression",
+  "snapshot": "calculator",
+  "instruction": "Use the calculator to work out (1234 + 5678) × 91 ÷ 7. What is the result?",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "galculator",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "calculator"
+  ],
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "answer"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "89856"
+      }
+    }
+  }
+}

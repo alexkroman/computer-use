@@ -1,0 +1,41 @@
+{
+  "id": "category-total-answer",
+  "snapshot": "libreoffice_calc",
+  "instruction": "In the open spreadsheet, what is the total price of all the Camping products? Answer with just the number.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "catalog.ods",
+            "path": "~/Documents/catalog.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/catalog.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "answer"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "402"
+      }
+    }
+  }
+}

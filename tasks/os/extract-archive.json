@@ -1,0 +1,37 @@
+{
+  "id": "extract-archive",
+  "snapshot": "os",
+  "instruction": "Extract the archive photos.tar.gz from my Downloads folder into a new folder named trip inside my Pictures folder.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures /tmp/$CUA_SANDBOX && cd /tmp/$CUA_SANDBOX && touch harbour.jpg market.jpg sunset.jpg && tar czf ~/Downloads/photos.tar.gz harbour.jpg market.jpg sunset.jpg && rm -rf /tmp/$CUA_SANDBOX"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "pcmanfm ~/Downloads",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "ls ~/Pictures/trip | sort | tr '\\n' ' '"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "harbour.jpg market.jpg sunset.jpg"
+      }
+    }
+  }
+}

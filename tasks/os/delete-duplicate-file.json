@@ -1,0 +1,37 @@
+{
+  "id": "delete-duplicate-file",
+  "snapshot": "os",
+  "instruction": "Two of the files in my Documents folder have exactly the same contents. Delete the one of that pair whose name comes later in the alphabet, and leave everything else.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "cd ~/Documents && printf 'buy stamps\\ncall plumber\\n' > errands.txt && printf 'buy stamps\\ncall plumber\\n' > reminders.txt && printf 'buy stamps\\ncall painter\\n' > chores.txt && printf 'pay rent\\ncall plumber\\n' > weekend.txt"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "ls ~/Documents | sort | tr '\\n' ' '"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "chores.txt errands.txt weekend.txt"
+      }
+    }
+  }
+}

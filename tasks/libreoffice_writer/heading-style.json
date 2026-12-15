@@ -1,0 +1,42 @@
+{
+  "id": "heading-style",
+  "snapshot": "libreoffice_writer",
+  "instruction": "Apply the \"Heading 1\" paragraph style to the first line of the open document (\"ACME Quarterly Review\") and save it.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "review.odt",
+            "path": "~/Documents/review.odt"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --writer ~/Documents/review.odt",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_writer"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py heading-level ~/Documents/review.odt 'Quarterly Review'"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "1"
+      }
+    }
+  }
+}

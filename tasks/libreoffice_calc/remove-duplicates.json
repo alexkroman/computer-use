@@ -1,0 +1,50 @@
+{
+  "id": "remove-duplicates",
+  "snapshot": "libreoffice_calc",
+  "instruction": "The open spreadsheet contains duplicate rows. Remove the duplicates so that each order appears once, keeping the header row and the original order of the rows, and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "orders_dup.ods",
+            "path": "~/Documents/orders_dup.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/orders_dup.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true' --outdir ~/.eval ~/Documents/orders_dup.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py csv-norm ~/.eval/orders_dup.csv"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Order,Customer,Amount|1001,Okafor,120|1002,Lindqvist,85|1003,Marchetti,240|1004,Nakamura,60"
+      }
+    }
+  }
+}

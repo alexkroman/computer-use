@@ -118,7 +118,7 @@ impl Computer for X11Computer {
                 self.xdotool(&["key", "Return"])?;
             }
             if !line.is_empty() {
-                self.xdotool(&["type", "--clearmodifiers", "--delay", "10", "--", line])?;
+                self.xdotool(&["type", "--delay", "10", "--", line])?;
             }
         }
         Ok(())
@@ -126,7 +126,15 @@ impl Computer for X11Computer {
 
     fn key(&mut self, combo: &[KeyTok]) -> Result<()> {
         let names: Vec<String> = combo.iter().copied().map(xdotool_name).collect();
-        self.xdotool(&["key", "--clearmodifiers", &names.join("+")]).map(drop)
+        self.xdotool(&["key", &names.join("+")]).map(drop)
+    }
+
+    fn hold(&mut self, keys: &[KeyTok], down: bool) -> Result<()> {
+        let verb = if down { "keydown" } else { "keyup" };
+        for key in keys {
+            self.xdotool(&[verb, &xdotool_name(*key)])?;
+        }
+        Ok(())
     }
 
     fn open(&mut self, target: &str) -> Result<()> {

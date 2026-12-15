@@ -1,0 +1,37 @@
+{
+  "id": "order-total-lookup",
+  "snapshot": "chrome",
+  "instruction": "On this website's Orders page, what is the total of order #1037? Answer with just the amount.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/index.html",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome"
+  ],
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "answer"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "669.76"
+      }
+    }
+  }
+}

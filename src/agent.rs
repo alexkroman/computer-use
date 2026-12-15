@@ -25,11 +25,14 @@ pub struct AgentConfig {
     /// Where to save screenshots and the trajectory, if anywhere.
     pub run_dir: Option<PathBuf>,
     pub verbose: bool,
+    /// The home directory of the user whose desktop this is, told to the
+    /// model so that "the Documents folder" becomes a path it can type.
+    pub home: Option<String>,
 }
 
 impl Default for AgentConfig {
     fn default() -> Self {
-        Self { max_steps: 30, history_images: 3, image_edge: 1920, run_dir: None, verbose: true }
+        Self { max_steps: 30, history_images: 3, image_edge: 1920, run_dir: None, verbose: true, home: std::env::var("HOME").ok() }
     }
 }
 
@@ -61,7 +64,11 @@ struct Turn {
     reply: String,
 }
 
-fn system_prompt(platform: &str) -> String {
+fn system_prompt(platform: &str, home: Option<&str>) -> String {
+    let home_note = match home {
+        Some(home) => format!(" The user's home folder is {home}; folders such as Documents, Downloads, Desktop and Pictures are inside it."),
+        None => String::new(),
+    };
     let tool = json!({
         "type": "function",
         "function": {
@@ -69,14 +76,16 @@ fn system_prompt(platform: &str) -> String {
             "description": "Use a mouse and keyboard to interact with a computer, and take screenshots.\n* This is an interface to a desktop GUI. You do not have access to a terminal or applications menu unless one is visible; start applications with the open_app action.\n* The screen's resolution is 1000x1000.\n* Make sure to click any buttons, links, icons, etc with the cursor tip in the center of the element.\n* Some applications take time to start or to process actions, so you may need to wait and look at the next screenshot.",
             "parameters": {
                 "type": "object",
-                "required": ["action"],
+                "required": ["thought", "action"],
                 "properties": {
+                    "thought": {"type": "string", "description": "Always first: what the screenshot shows, any values you must remember or add up (written out), and what this action is for."},
                     "action": {
                         "type": "string",
                         "enum": ["key", "type", "mouse_move", "left_click", "left_click_drag", "right_click", "middle_click", "double_click", "triple_click", "scroll", "hscroll", "wait", "open_app", "terminate"],
                         "description": "The action to perform:\n* `key`: Press the keys in `keys` together as one combination, e.g. [\"ctrl\", \"s\"] or [\"Return\"].\n* `type`: Type `text` on the keyboard into the focused element. \"\\n\" presses Enter.\n* `mouse_move`: Move the cursor to `coordinate`.\n* `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click`: Click at `coordinate`.\n* `left_click_drag`: Press at `start_coordinate`, drag to `coordinate`, release.\n* `scroll`, `hscroll`: Scroll the wheel at `coordinate` by `pixels` notches.\n* `wait`: Wait `time` seconds for something to finish.\n* `open_app`: Start the application named `app`, or open a file path or URL.\n* `terminate`: End the task and report its `status`."
                     },
                     "keys": {"type": "array", "description": "Keys for `key`, pressed together."},
+                    "modifiers": {"type": "array", "description": "Optional, for clicks: keys held during the click, e.g. [\"shift\"] to extend a selection to the clicked point or [\"ctrl\"] to add to it."},
                     "text": {"type": "string", "description": "Text for `type`."},
                     "coordinate": {"type": "array", "description": "[x, y] on the 1000x1000 screen."},
                     "start_coordinate": {"type": "array", "description": "[x, y] where `left_click_drag` starts."},
@@ -100,15 +109,19 @@ You are provided with function signatures within <tools></tools> XML tags:\n<too
 For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n\
 <tool_call>\n{{\"name\": <function-name>, \"arguments\": <args-json-object>}}\n</tool_call>\n\n\
 # How to work\n\n\
-- {platform_notes}\n\
+- {platform_notes}{home_note}\n\
 - Every turn, reply with one line starting with \"Thought:\" that says what the screenshot shows and what you will do next, followed by exactly one <tool_call>.\n\
 - After each action you receive a new screenshot. Check that the last action did what you intended before going on; if it did not, try a different way instead of repeating it.\n\
 - Click a text field before typing into it. To replace existing text, select it first (triple_click or select-all) and then type.\n\
 - Prefer keyboard shortcuts and typing exact paths or names over long mouse sequences when they are reliable.\n\
 - Changes to a document or setting only count once saved or applied; a file must end up exactly where the task says, with the requested name and format.\n\
 - Do exactly what the task asks and nothing more. Dismiss dialogs that are in the way.\n\
+- You only see the last few screenshots; older ones are removed. When the screen shows information you will need later (values to copy, a list of people, numbers to add up), write all of it out in full in your Thought at that moment, and work from those notes afterwards.\n\
+- Never invent a value. A URL, name, number or path you enter must come from the task or from what is on screen (for a page's address, read it from the browser's address bar).\n\
+- When a task needs arithmetic, write out each number and the running total in your Thought before giving the result.\n\
 - When the task is complete, call terminate with status \"success\". If the task asks a question, put the answer in \"answer\", as short as possible (just the value).\n\
-- Some tasks are impossible: they ask for a feature the application does not have, hardware or an account this computer lacks, or data that does not exist. Judge this early. If one or two quick checks show the task cannot be done as asked, call terminate with status \"failure\" right away. Never install software, change system configuration or invent a workaround to force such a task through, and never report success for something you did not actually do.\n\
+- The task may be a transcribed spoken request, so read it charitably: when the wording is ambiguous or slightly garbled, do the most sensible thing it could mean rather than giving up.\n\
+- Some tasks are impossible: they ask for a feature the application does not have, hardware or an account this computer lacks, or data that does not exist. Judge this early. If one or two quick checks show the task cannot be done as asked, call terminate with status \"failure\" right away. If a file the task names is not where the task says it is, that is such a case: do not search the disk for a stand-in. Never install software, change system configuration, substitute other data or invent a workaround to force such a task through, and never report success for something you did not actually do.\n\
 - If another window covers what you need to read, move or switch windows before trusting what you see; read numbers and names carefully, character by character."
     )
 }
@@ -177,9 +190,13 @@ fn to_screen(point: GridPoint, size: (u32, u32)) -> (i32, i32) {
 pub fn execute(computer: &mut dyn Computer, action: &Action) -> Result<()> {
     let size = computer.size()?;
     match action {
-        Action::Click { at, button, count } => {
+        Action::Click { at, button, count, modifiers } => {
             let (x, y) = to_screen(*at, size);
-            computer.click(x, y, *button, *count)
+            let held = if modifiers.is_empty() { Vec::new() } else { parse_combo(modifiers).map_err(anyhow::Error::msg)? };
+            computer.hold(&held, true)?;
+            let clicked = computer.click(x, y, *button, *count);
+            computer.hold(&held, false)?;
+            clicked
         }
         Action::MouseMove { at } => {
             let (x, y) = to_screen(*at, size);
@@ -198,6 +215,10 @@ pub fn execute(computer: &mut dyn Computer, action: &Action) -> Result<()> {
         Action::Key { keys } => {
             let combo = parse_combo(keys).map_err(anyhow::Error::msg)?;
             computer.key(&combo)
+        }
+        Action::Hold { keys, down } => {
+            let combo = parse_combo(keys).map_err(anyhow::Error::msg)?;
+            computer.hold(&combo, *down)
         }
         Action::Wait { seconds } => {
             std::thread::sleep(Duration::from_secs_f64(*seconds));
@@ -236,9 +257,30 @@ fn build_messages(system: &str, task: &str, turns: &[Turn], history_images: usiz
     messages
 }
 
+/// What the agent would do first on `shot` for `task`: the grounding eval's
+/// one-step view of the same prompt and image scaling that `run_task` uses.
+pub async fn first_action(
+    llm: &Llm,
+    shot: &RgbImage,
+    platform: &str,
+    task: &str,
+    image_edge: u32,
+) -> Result<crate::action::Decision> {
+    let turn = Turn {
+        image_b64: encode_for_model(shot, image_edge)?,
+        note: "This is the current screen.".to_string(),
+        reply: String::new(),
+    };
+    let messages = build_messages(&system_prompt(platform, None), task, &[turn], 1);
+    Ok(decide(&llm.complete(&messages).await?))
+}
+
 fn describe(action: &Action) -> String {
     match action {
-        Action::Click { at, button, count } => format!("{button:?} click x{count} at ({:.0}, {:.0})", at.0, at.1),
+        Action::Click { at, button, count, modifiers } => {
+            let held = if modifiers.is_empty() { String::new() } else { format!("{}+", modifiers.join("+")) };
+            format!("{held}{button:?} click x{count} at ({:.0}, {:.0})", at.0, at.1)
+        }
         Action::MouseMove { at } => format!("move to ({:.0}, {:.0})", at.0, at.1),
         Action::Drag { from, to } => format!("drag ({:.0}, {:.0}) → ({:.0}, {:.0})", from.0, from.1, to.0, to.1),
         Action::Scroll { amount, horizontal, .. } => {
@@ -246,6 +288,7 @@ fn describe(action: &Action) -> String {
         }
         Action::Type { text } => format!("type {text:?}"),
         Action::Key { keys } => format!("key {}", keys.join("+")),
+        Action::Hold { keys, down } => format!("{} {}", if *down { "hold" } else { "release" }, keys.join("+")),
         Action::Wait { seconds } => format!("wait {seconds}s"),
         Action::Open { target } => format!("open {target:?}"),
         Action::Terminate { success, answer } => match (success, answer) {
@@ -266,13 +309,15 @@ pub async fn run_task(
 ) -> RunResult {
     let started = Instant::now();
     let mut result = RunResult { outcome: Outcome::MaxSteps, steps: 0, seconds: 0.0, prompt_tokens: 0, completion_tokens: 0 };
-    let system = system_prompt(computer.platform());
+    let system = system_prompt(computer.platform(), config.home.as_deref());
     let mut turns: Vec<Turn> = Vec::new();
     let mut log: Vec<Value> = Vec::new();
     let mut note = "This is the current screen.".to_string();
     let mut previous_shot: Option<RgbImage> = None;
     let mut previous_action: Option<Action> = None;
     let mut repeats = 0usize;
+    let mut recent: Vec<String> = Vec::new();
+    let mut held: Vec<String> = Vec::new();
     let mut bad_replies = 0usize;
 
     if let Some(dir) = &config.run_dir {
@@ -367,10 +412,32 @@ pub async fn run_task(
             break if *success { Outcome::Done { answer: answer.clone() } } else { Outcome::Infeasible };
         }
         repeats = if previous_action.as_ref() == Some(&action) { repeats + 1 } else { 0 };
+        // A loop of two or three actions never repeats one back to back.
+        let told = describe(&action);
+        let seen_before = recent.iter().filter(|past| **past == told).count();
+        recent.push(told);
+        if recent.len() > 12 {
+            recent.remove(0);
+        }
         note = "This is the screen after your last action.".to_string();
-        if let Err(e) = execute(computer, &action) {
+        let ran = execute(computer, &action);
+        // A key the model holds stays down for one action only: a forgotten
+        // shift turns every later click and keystroke into something else.
+        match &action {
+            Action::Hold { keys, down: true } => held = keys.clone(),
+            _ if !held.is_empty() => {
+                if let Ok(combo) = parse_combo(&held) {
+                    let _ = computer.hold(&combo, false);
+                }
+                held.clear();
+            }
+            _ => {}
+        }
+        if let Err(e) = ran {
             entry["error"] = json!(format!("{e:#}"));
             note = format!("Your last action failed: {e:#}.");
+        } else if seen_before >= 3 {
+            note.push_str(" You are going round in circles: you have taken this exact action several times recently. The approach is not working; do something different (a menu, a dialog or a keyboard shortcut instead).");
         } else if repeats >= 2 {
             note.push_str(" You have now repeated the same action several times; it is not working, so do something different.");
         }

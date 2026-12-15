@@ -8,13 +8,15 @@ pub type GridPoint = (f64, f64);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
-    Click { at: GridPoint, button: crate::computer::Button, count: u32 },
+    Click { at: GridPoint, button: crate::computer::Button, count: u32, modifiers: Vec<String> },
     MouseMove { at: GridPoint },
     Drag { from: GridPoint, to: GridPoint },
     /// `amount` is in wheel notches; positive scrolls up.
     Scroll { at: Option<GridPoint>, amount: i32, horizontal: bool },
     Type { text: String },
     Key { keys: Vec<String> },
+    /// Hold keys down (`down`) or let them go, for shift-click and the like.
+    Hold { keys: Vec<String>, down: bool },
     Wait { seconds: f64 },
     Open { target: String },
     Terminate { success: bool, answer: Option<String> },
@@ -53,7 +55,12 @@ pub fn from_args(args: &Value) -> Result<Action, String> {
     let name = args.get("action").and_then(Value::as_str).ok_or("missing \"action\"")?;
     let at = point(args.get("coordinate"));
     let need_at = || at.ok_or_else(|| format!("{name} needs \"coordinate\": [x, y]"));
-    let click = |button, count| Ok(Action::Click { at: need_at()?, button, count });
+    let modifiers: Vec<String> = ["modifiers", "key_down", "keys"]
+        .iter()
+        .find_map(|name| args.get(*name).and_then(Value::as_array))
+        .map(|keys| keys.iter().filter_map(|k| k.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    let click = |button, count| Ok(Action::Click { at: need_at()?, button, count, modifiers: modifiers.clone() });
     match name {
         "left_click" | "click" => click(Button::Left, 1),
         "right_click" => click(Button::Right, 1),
@@ -90,6 +97,19 @@ pub fn from_args(args: &Value) -> Result<Action, String> {
                 return Err("key needs \"keys\": [\"ctrl\", \"c\"]".into());
             }
             Ok(Action::Key { keys })
+        }
+        "key_down" | "key_up" => {
+            let keys = match args.get("keys").or_else(|| args.get("key")) {
+                Some(Value::Array(items)) => {
+                    items.iter().filter_map(|k| k.as_str().map(str::to_string)).collect::<Vec<_>>()
+                }
+                Some(Value::String(s)) => vec![s.clone()],
+                _ => Vec::new(),
+            };
+            if keys.is_empty() {
+                return Err(format!("{name} needs \"keys\": [\"shift\"]"));
+            }
+            Ok(Action::Hold { keys, down: name == "key_down" })
         }
         "wait" => {
             let seconds = args.get("time").or_else(|| args.get("seconds")).and_then(number).unwrap_or(1.0);
@@ -184,6 +204,10 @@ pub fn decide(completion: &Completion) -> Decision {
         .trim_start_matches("Thought:")
         .trim()
         .to_string();
+    // Providers that parse the call out of the reply drop the text around
+    // it, so the thought also travels inside the arguments.
+    let in_call = args.as_ref().and_then(|a| a.get("thought")).and_then(Value::as_str).unwrap_or("").trim();
+    let thought = if thought.is_empty() { in_call.to_string() } else { thought };
     let thought = if thought.is_empty() { completion.reasoning.trim().to_string() } else { thought };
     match args {
         Some(args) => Decision { thought, action: from_args(&args), call_json: args },
@@ -211,7 +235,7 @@ mod tests {
             "Thought: the Save button is visible.\n<tool_call>\n{\"name\": \"computer_use\", \"arguments\": {\"action\": \"left_click\", \"coordinate\": [558, 437]}}\n</tool_call>",
         ));
         assert_eq!(d.thought, "the Save button is visible.");
-        assert_eq!(d.action, Ok(Action::Click { at: (558.0, 437.0), button: Button::Left, count: 1 }));
+        assert_eq!(d.action, Ok(Action::Click { at: (558.0, 437.0), button: Button::Left, count: 1, modifiers: vec![] }));
     }
 
     #[test]
@@ -266,6 +290,6 @@ mod tests {
     #[test]
     fn coordinates_as_strings() {
         let a = from_args(&json!({"action": "double_click", "coordinate": "[120, 88]"}));
-        assert_eq!(a, Ok(Action::Click { at: (120.0, 88.0), button: Button::Left, count: 2 }));
+        assert_eq!(a, Ok(Action::Click { at: (120.0, 88.0), button: Button::Left, count: 2, modifiers: vec![] }));
     }
 }

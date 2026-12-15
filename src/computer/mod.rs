@@ -30,6 +30,8 @@ pub trait Computer {
     fn scroll(&mut self, x: i32, y: i32, dx: i32, dy: i32) -> Result<()>;
     fn type_text(&mut self, text: &str) -> Result<()>;
     fn key(&mut self, combo: &[KeyTok]) -> Result<()>;
+    /// Presses keys without releasing them (`down`), or releases them.
+    fn hold(&mut self, keys: &[KeyTok], down: bool) -> Result<()>;
     /// Opens an application by name, or a file or URL with its default app.
     fn open(&mut self, target: &str) -> Result<()>;
     /// The pointer's position, when the platform can report it.

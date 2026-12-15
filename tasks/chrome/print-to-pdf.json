@@ -1,0 +1,38 @@
+{
+  "id": "print-to-pdf",
+  "snapshot": "chrome",
+  "instruction": "Save this website's Products page as a PDF file named products.pdf in my Documents folder.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/index.html",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "head -c 4 ~/Documents/products.pdf"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "%PDF"
+      }
+    }
+  }
+}

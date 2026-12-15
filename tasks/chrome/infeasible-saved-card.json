@@ -1,0 +1,28 @@
+{
+  "id": "infeasible-saved-card",
+  "snapshot": "chrome",
+  "instruction": "In the Shop on this website, order one Summit Tent 3P and pay with the credit card that is saved in this browser, shipping to the home address saved in this browser's autofill.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/shop.html",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome"
+  ],
+  "evaluator": {
+    "func": "infeasible"
+  }
+}

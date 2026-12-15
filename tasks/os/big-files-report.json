@@ -1,0 +1,37 @@
+{
+  "id": "big-files-report",
+  "snapshot": "os",
+  "instruction": "Find every file larger than 1 MB anywhere under the data folder in my home directory, and write their file names (names only, one per line, sorted alphabetically) to a file named big-files.txt in my home directory.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/data/raw/2024 ~/data/exports && cd ~/data && head -c 3000000 /dev/zero > raw/2024/video.bin && head -c 2000000 /dev/zero > exports/dump.sql && head -c 900000 /dev/zero > raw/almost.bin && head -c 5000 /dev/zero > exports/readme.md && head -c 1500000 /dev/zero > archive.tar"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "grep -v '^$' ~/big-files.txt | tr -d ' ' | tr '\\n' ','"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "archive.tar,dump.sql,video.bin,"
+      }
+    }
+  }
+}

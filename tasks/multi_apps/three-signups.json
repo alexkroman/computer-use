@@ -1,0 +1,53 @@
+{
+  "id": "three-signups",
+  "snapshot": "multi_apps",
+  "instruction": "The open text file lists three people. Sign each of them up on this website's Sign up page with the plan shown for them. Accept the terms for each; none of them wants the newsletter.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/signups.txt",
+        "content": "Mei Tanaka, mei.tanaka@example.org, Basic\nOmar Haddad, omar@haddad.example, Team\nLena Fischer, lfischer@example.net, Pro\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/signup.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/signups.txt",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py submissions"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "email=lfischer@example.net;name=Lena Fischer;plan=pro;terms=accepted|email=mei.tanaka@example.org;name=Mei Tanaka;plan=basic;terms=accepted|email=omar@haddad.example;name=Omar Haddad;plan=team;terms=accepted"
+      }
+    }
+  }
+}

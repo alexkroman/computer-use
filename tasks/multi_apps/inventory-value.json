@@ -1,0 +1,47 @@
+{
+  "id": "inventory-value",
+  "snapshot": "multi_apps",
+  "instruction": "Using the Products page of this website, work out the total value of the stock on hand: each product's price multiplied by its number in stock, added up over all products. Save the result as a number in a file named value.txt in my Documents folder.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/products.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "os"
+  ],
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "vm_file",
+      "path": "~/Documents/value.txt"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "15839.5",
+        "tolerance": 0.01
+      }
+    }
+  }
+}

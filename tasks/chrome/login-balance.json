@@ -1,0 +1,52 @@
+{
+  "id": "login-balance",
+  "snapshot": "chrome",
+  "instruction": "Sign in on this website's Account page using the username and password saved in credentials.txt in my Documents folder. What is the store credit balance? Answer with just the amount.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/Documents/credentials.txt",
+        "content": "Northwind account\nusername: mkowalski\npassword: tr4il-Mix!92\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/index.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad ~/Documents/credentials.txt",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "text_editor"
+  ],
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "answer"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "318.40"
+      }
+    }
+  }
+}

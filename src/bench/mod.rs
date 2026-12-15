@@ -139,6 +139,7 @@ pub async fn run_one(llm: &Llm, task: &Task, options: &OneOptions) -> TaskResult
         max_steps: options.max_steps,
         run_dir: Some(options.out_dir.clone()),
         verbose: options.verbose,
+        home: Some(sandbox.home.display().to_string()),
         ..AgentConfig::default()
     };
     let cancel = AtomicBool::new(false);

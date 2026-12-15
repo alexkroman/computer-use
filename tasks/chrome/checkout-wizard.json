@@ -1,0 +1,38 @@
+{
+  "id": "checkout-wizard",
+  "snapshot": "chrome",
+  "instruction": "In the Shop on this website, order 2 of the Glacier Bottle 1L for Priya Raman, 48 Harbour Road, Bristol, postal code BS1 4QD. Use express shipping and pay by invoice. It is not a gift.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/index.html",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_file",
+      "path": "~/submitted.json"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "{\"_form\": \"/order\", \"address\": \"48 Harbour Road\", \"city\": \"Bristol\", \"gift\": \"no\", \"payment\": \"invoice\", \"product\": \"Glacier Bottle 1L\", \"quantity\": \"2\", \"recipient\": \"Priya Raman\", \"speed\": \"express\", \"zip\": \"BS1 4QD\"}"
+      }
+    }
+  }
+}

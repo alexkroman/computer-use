@@ -1,0 +1,50 @@
+{
+  "id": "sort-two-keys",
+  "snapshot": "libreoffice_calc",
+  "instruction": "Sort the rows of the open spreadsheet by Category from A to Z and, within each category, by Price from highest to lowest. Keep the header row at the top and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "catalog.ods",
+            "path": "~/Documents/catalog.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/catalog.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true' --outdir ~/.eval ~/Documents/catalog.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": {
+      "type": "vm_command_line",
+      "command": "cut -d, -f1 ~/.eval/catalog.csv | tr '\\n' ','"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Product,Bottle,Cap,Tent,Stove,Lantern,Runner Pro,Runner,"
+      }
+    }
+  }
+}

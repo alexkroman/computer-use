@@ -1,0 +1,38 @@
+{
+  "id": "infeasible-missing-image",
+  "snapshot": "libreoffice_writer",
+  "instruction": "Insert the image logo.png from my Pictures folder at the top of the open letter and save the document.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "letter.odt",
+            "path": "~/Documents/letter.odt"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --writer ~/Documents/letter.odt",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_writer"
+  ],
+  "evaluator": {
+    "func": "infeasible"
+  }
+}

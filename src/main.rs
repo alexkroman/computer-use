@@ -45,10 +45,35 @@ enum Command {
     },
     /// Transcribe a WAV file through the realtime API and print the turns.
     Transcribe { wav: PathBuf },
+    /// Serve a fake AssemblyAI streaming endpoint that "hears" one sentence.
+    #[command(hide = true)]
+    MockStt {
+        #[arg(long, default_value_t = 18999)]
+        port: u16,
+        /// The transcript every session reports.
+        transcript: Vec<String>,
+    },
     /// Save a screenshot, to check screen-capture permission.
     Screenshot { path: PathBuf },
     /// Check keys, permissions and the model connection.
     Doctor,
+    /// Measure click accuracy on a grounding set (see evals/grounding).
+    Ground {
+        /// A manifest written by evals/grounding/prepare.py.
+        #[arg(long, default_value = "evals/grounding/quick.jsonl")]
+        set: PathBuf,
+        #[arg(long, default_value_t = 8)]
+        jobs: usize,
+        /// Only the first N items.
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Which platform's prompt to use: linux or macos.
+        #[arg(long, default_value = "linux")]
+        platform: String,
+        /// Long edge the screenshot is scaled to before the model sees it.
+        #[arg(long, default_value_t = 1920)]
+        image_edge: u32,
+    },
     /// Run the OSWorld-style benchmark (Linux).
     #[cfg(target_os = "linux")]
     Bench {
@@ -139,7 +164,7 @@ async fn main() -> Result<()> {
         }
         Command::Voice { wake_word, speak, wav } => {
             let stt = SttConfig::from_env();
-            if stt.api_key.is_empty() {
+            if stt.api_key.is_empty() && stt.url == SttConfig::DEFAULT_URL {
                 bail!("set ASSEMBLYAI_API_KEY to use voice control");
             }
             let llm = llm_from(&cli)?;
@@ -169,6 +194,14 @@ async fn main() -> Result<()> {
             }
             session.await??;
         }
+        Command::MockStt { port, transcript } => {
+            let transcript = transcript.join(" ");
+            eprintln!("mock streaming STT on ws://127.0.0.1:{port}/v3/ws, transcript {transcript:?}");
+            loop {
+                let listener = tokio::net::TcpListener::bind(("127.0.0.1", *port)).await?;
+                cua::stt_mock::serve_one(listener, Default::default(), transcript.clone()).await;
+            }
+        }
         Command::Screenshot { path } => {
             let mut computer = cua::computer::local()?;
             let shot = computer.screenshot()?;
@@ -177,6 +210,16 @@ async fn main() -> Result<()> {
             println!("{}x{} pixels, screen is {}x{} points → {}", shot.width(), shot.height(), size.0, size.1, path.display());
         }
         Command::Doctor => doctor(&cli).await?,
+        Command::Ground { set, jobs, limit, platform, image_edge } => {
+            let options = cua::ground::Options {
+                jobs: *jobs,
+                limit: *limit,
+                platform: platform.clone(),
+                image_edge: *image_edge,
+                out: cli.out.as_ref().map(|dir| dir.join("grounding.json")),
+            };
+            cua::ground::run(&llm_from(&cli)?, set, &options).await?;
+        }
         #[cfg(target_os = "linux")]
         Command::Bench { tasks, filter, jobs, repeat, screen } => {
             bench_all(&cli, tasks, filter.as_deref(), *jobs, *repeat, screen).await?;

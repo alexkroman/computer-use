@@ -1,0 +1,57 @@
+{
+  "id": "percent-share",
+  "snapshot": "libreoffice_calc",
+  "instruction": "In the open spreadsheet, add a column C with the header \"Share\" that shows each amount as a percentage of the total of all amounts, formatted as a percentage with one decimal place. Save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "sales.ods",
+            "path": "~/Documents/sales.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/sales.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "check_include_exclude",
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true' --outdir ~/.eval ~/Documents/sales.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": {
+      "type": "vm_command_line",
+      "command": "cat ~/.eval/sales.csv"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "include": [
+          "Share",
+          "19.7%",
+          "55.7%",
+          "2.5%",
+          "14.6%",
+          "7.5%"
+        ]
+      }
+    }
+  }
+}

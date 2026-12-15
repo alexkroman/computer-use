@@ -110,6 +110,40 @@ def main():
                 columns += int(col.get(q("table:number-columns-repeated"), "1"))
             print("%dx%d" % (columns, len(list(table.iter(q("table:table-row"))))))
             break
+    elif cmd == "heading-level":  # FILE NEEDLE: outline level of the heading containing NEEDLE
+        for h in part(args[0], "content.xml").iter(q("text:h")):
+            if args[1] in text_of(h):
+                print(h.get(q("text:outline-level"), "1"))
+                break
+    elif cmd == "header-text":  # FILE: text of the page header
+        for h in part(args[0], "styles.xml").iter(q("style:header")):
+            print(text_of(h).strip())
+            break
+    elif cmd == "footer-page-number":
+        found = any(f.find(".//" + q("text:page-number")) is not None for f in part(args[0], "styles.xml").iter(q("style:footer")))
+        print("yes" if found else "no")
+    elif cmd == "csv-norm":  # FILE: rows joined by "|", numbers normalized ("$289.00" -> 289)
+        import csv
+        out = []
+        for row in csv.reader(open(os.path.expanduser(args[0]))):
+            cells = []
+            for cell in row:
+                raw = cell.strip().replace("$", "").replace(",", "")
+                try:
+                    cells.append("%g" % float(raw))
+                except ValueError:
+                    cells.append(cell.strip())
+            while cells and cells[-1] == "":
+                cells.pop()
+            if cells:
+                out.append(",".join(cells))
+        print("|".join(out))
+    elif cmd == "submissions":  # every form submission, sorted, as key=value lists
+        lines = []
+        for line in open(os.path.expanduser("~/submissions.jsonl")):
+            record = json.loads(line)
+            lines.append(";".join("%s=%s" % (k, record[k]) for k in sorted(record) if k != "_form"))
+        print("|".join(sorted(lines)))
     elif cmd == "chrome-pref":  # DOTTED.KEY in the browser profile's Preferences
         prefs = json.load(open(os.path.expanduser("~/.chrome-profile/Default/Preferences")))
         for key in args[0].split("."):
@@ -122,5 +156,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, KeyError, IndexError, zipfile.BadZipFile, ET.ParseError, json.JSONDecodeError):
+    except (OSError, KeyError, IndexError, ValueError, zipfile.BadZipFile, ET.ParseError):
         pass

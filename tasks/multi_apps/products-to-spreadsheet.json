@@ -1,0 +1,54 @@
+{
+  "id": "products-to-spreadsheet",
+  "snapshot": "multi_apps",
+  "instruction": "Copy the products from this website's Products page into the open blank spreadsheet: a header row with Product in A1 and Price in B1, then one row per product with its name and its price as a number. Save the spreadsheet as products.ods in my Documents folder.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/products.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "libreoffice_calc"
+  ],
+  "evaluator": {
+    "func": "exact_match",
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true' --outdir ~/.eval ~/Documents/products.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py csv-norm ~/.eval/products.csv"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Product,Price|Summit Tent 3P,289|Trail Runner 2,134.5|Trail Runner Pro,179|Glacier Bottle 1L,24.95|Ridge Pack 45,199"
+      }
+    }
+  }
+}

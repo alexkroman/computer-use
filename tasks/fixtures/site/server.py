@@ -38,6 +38,9 @@ class Handler(SimpleHTTPRequestHandler):
         record["_form"] = self.path
         with open(os.path.join(HOME, "submitted.json"), "w") as out:
             json.dump(record, out, sort_keys=True)
+        # Every submission, in order, for tasks that submit more than once.
+        with open(os.path.join(HOME, "submissions.jsonl"), "a") as out:
+            out.write(json.dumps(record, sort_keys=True) + "\n")
         body = b"<html><body style='font-family:sans-serif;margin:40px'><h1>Thank you</h1><p>Your submission was received.</p></body></html>"
         self.send_response(200)
         self.send_header("Content-Type", "text/html")

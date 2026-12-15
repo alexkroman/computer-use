@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Shop - Northwind Outfitters</title><style>body{font-family:sans-serif;margin:32px;max-width:860px}nav a{margin-right:18px}label{display:block;margin:14px 0 4px}input[type=text],input[type=email],input[type=password],input[type=number],select,textarea{font-size:16px;padding:6px;width:320px}button{font-size:16px;padding:8px 18px;margin-top:18px}table{border-collapse:collapse}td,th{border:1px solid #999;padding:6px 14px;text-align:left}.err{color:#b00020;margin-top:10px}.step{color:#555}</style></head><body><nav><a href="index.html">Home</a><a href="products.html">Products</a><a href="signup.html">Sign up</a><a href="reports.html">Reports</a><a href="orders.html">Orders</a><a href="shop.html">Shop</a><a href="account.html">Account</a><a href="contact.html">Contact</a></nav><hr><h1>Shop</h1><div id="s1"><p class="step">Step 1 of 3: choose items</p>
+<label for="product">Product</label><select id="product"><option value="">Choose…</option><option>Summit Tent 3P</option><option>Trail Runner 2</option><option>Trail Runner Pro</option><option>Glacier Bottle 1L</option></select>
+<label for="qty">Quantity</label><input type="number" id="qty" value="1" min="1">
+<br><button type="button" onclick="next(1)">Continue</button><div class="err" id="e1"></div></div>
+<div id="s2" style="display:none"><p class="step">Step 2 of 3: shipping</p>
+<label for="recipient">Recipient name</label><input type="text" id="recipient">
+<label for="address">Street address</label><input type="text" id="address">
+<label for="city">City</label><input type="text" id="city">
+<label for="zip">Postal code</label><input type="text" id="zip">
+<p>Shipping speed</p><label><input type="radio" name="speed" value="standard" checked> Standard (5 days)</label><label><input type="radio" name="speed" value="express"> Express (2 days)</label><label><input type="radio" name="speed" value="overnight"> Overnight</label>
+<br><button type="button" onclick="back(2)">Back</button> <button type="button" onclick="next(2)">Continue</button><div class="err" id="e2"></div></div>
+<div id="s3" style="display:none"><p class="step">Step 3 of 3: payment</p>
+<label for="pay">Payment method</label><select id="pay"><option value="">Choose…</option><option value="card">Credit card</option><option value="invoice">Invoice</option><option value="giftcard">Gift card</option></select>
+<label><input type="checkbox" id="gift"> This order is a gift</label>
+<form method="post" action="/order" id="f"><input type="hidden" name="product"><input type="hidden" name="quantity"><input type="hidden" name="recipient"><input type="hidden" name="address"><input type="hidden" name="city"><input type="hidden" name="zip"><input type="hidden" name="speed"><input type="hidden" name="payment"><input type="hidden" name="gift"></form>
+<button type="button" onclick="back(3)">Back</button> <button type="button" onclick="place()">Place order</button><div class="err" id="e3"></div></div>
+<script>
+function v(id){return document.getElementById(id).value.trim()}
+function show(n){for(var i=1;i<=3;i++)document.getElementById("s"+i).style.display=i==n?"":"none"}
+function back(n){show(n-1)}
+function next(n){
+ if(n==1){if(!v("product")){document.getElementById("e1").textContent="Choose a product.";return}}
+ if(n==2){if(!v("recipient")||!v("address")||!v("city")||!v("zip")){document.getElementById("e2").textContent="Fill in every shipping field.";return}}
+ show(n+1)}
+function place(){
+ if(!v("pay")){document.getElementById("e3").textContent="Choose a payment method.";return}
+ var f=document.getElementById("f");
+ f.product.value=v("product");f.quantity.value=v("qty");f.recipient.value=v("recipient");f.address.value=v("address");f.city.value=v("city");f.zip.value=v("zip");
+ f.speed.value=document.querySelector("input[name=speed]:checked").value;f.payment.value=v("pay");f.gift.value=document.getElementById("gift").checked?"yes":"no";f.submit()}
+</script></body></html>

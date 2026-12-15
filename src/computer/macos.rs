@@ -179,6 +179,14 @@ impl Computer for MacComputer {
         result
     }
 
+    fn hold(&mut self, keys: &[KeyTok], down: bool) -> Result<()> {
+        let direction = if down { Direction::Press } else { Direction::Release };
+        for key in keys {
+            self.enigo.key(to_enigo_key(*key), direction).map_err(input_err)?;
+        }
+        Ok(())
+    }
+
     fn open(&mut self, target: &str) -> Result<()> {
         let looks_like_path = target.contains('/') || target.contains("://");
         let mut command = Command::new("open");
