@@ -158,6 +158,15 @@ fn json_object_at(text: &str, start: usize) -> Option<&str> {
     None
 }
 
+/// A call the model left a brace or two short, which it does every so often
+/// (`{"arguments":{"action":"key","keys":["ctrl","a"],"name":"computer_use"}`):
+/// everything up to the closing tag, with the missing braces added.
+fn unclosed_object(text: &str, start: usize) -> Option<Value> {
+    let rest = &text[start..];
+    let body = rest[..rest.find("</tool_call>").unwrap_or(rest.len())].trim_end();
+    (1..=3).find_map(|missing| serde_json::from_str::<Value>(&format!("{body}{}", "}".repeat(missing))).ok())
+}
+
 /// What a reply asked for: the model's stated reasoning and one action.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decision {
@@ -181,8 +190,12 @@ pub fn decide(completion: &Completion) -> Decision {
             None => content.match_indices('{').map(|(i, _)| i).collect(),
         };
         for start in starts {
-            let Some(raw) = json_object_at(content, start) else { continue };
-            let Ok(value) = serde_json::from_str::<Value>(raw) else { continue };
+            let Some(value) = json_object_at(content, start)
+                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                .or_else(|| unclosed_object(content, start))
+            else {
+                continue;
+            };
             let candidate = value.get("arguments").cloned().unwrap_or(value);
             let candidate = match candidate {
                 Value::String(s) => serde_json::from_str(&s).unwrap_or(Value::Null),
@@ -236,6 +249,15 @@ mod tests {
         ));
         assert_eq!(d.thought, "the Save button is visible.");
         assert_eq!(d.action, Ok(Action::Click { at: (558.0, 437.0), button: Button::Left, count: 1, modifiers: vec![] }));
+    }
+
+    #[test]
+    fn a_call_missing_its_last_brace_is_still_read() {
+        let d = decide(&reply(
+            "I'll select all.\n<tool_call>\n{\"arguments\":{\"action\":\"key\",\"keys\":[\"ctrl\",\"a\"],\"name\":\"computer_use\"}\n</tool_call>",
+        ));
+        assert_eq!(d.thought, "I'll select all.");
+        assert!(matches!(d.action, Ok(Action::Key { .. })), "{:?}", d.action);
     }
 
     #[test]
