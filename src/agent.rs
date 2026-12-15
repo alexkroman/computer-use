@@ -18,6 +18,12 @@ pub struct AgentConfig {
     /// How many of the latest screenshots the model sees; older turns keep
     /// their text only.
     pub history_images: usize,
+    /// Pixel budget for every screenshot but the current one. The model
+    /// points on the current screenshot, which needs the detail; the earlier
+    /// ones only show how the screen got here. Three full-size screenshots
+    /// were 14,500 prompt tokens and 4.2 s a call. Both defaults are
+    /// UI-TARS's: five screenshots, 1350 × 28 × 28 pixels. 0 keeps them full size.
+    pub history_pixels: u32,
     /// Longest edge of the screenshot sent to the model. Smaller screens are
     /// scaled up to it: at 1280 px the model misread small text ("482.75" as
     /// "462.75") that it reads correctly at 1920.
@@ -41,7 +47,8 @@ impl Default for AgentConfig {
         let from_env = |name: &str, default: u32| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
         Self {
             max_steps: 30,
-            history_images: from_env("CUA_HISTORY_IMAGES", 3) as usize,
+            history_images: from_env("CUA_HISTORY_IMAGES", 5) as usize,
+            history_pixels: from_env("CUA_HISTORY_PIXELS", 1350 * 28 * 28),
             image_edge: from_env("CUA_IMAGE_EDGE", 0),
             run_dir: None,
             verbose: true,
@@ -54,11 +61,15 @@ impl Default for AgentConfig {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     /// The agent said it finished, with its answer if the task asked for one.
-    Done { answer: Option<String> },
+    Done {
+        answer: Option<String>,
+    },
     /// The agent said the task cannot be done.
     Infeasible,
     /// The agent needed the user and nobody answered.
-    NeedsUser { question: String },
+    NeedsUser {
+        question: String,
+    },
     MaxSteps,
     Cancelled,
     Error(String),
@@ -128,6 +139,9 @@ const MAX_QUESTIONS: usize = 3;
 
 struct Turn {
     image_b64: String,
+    /// The same screenshot within `history_pixels`, which replaces
+    /// `image_b64` once a newer screenshot exists.
+    smaller_b64: Option<String>,
     /// What the harness tells the model about the previous action.
     note: String,
     /// The assistant's reply as replayed in history; empty until decided.
@@ -136,7 +150,9 @@ struct Turn {
 
 fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize) -> String {
     let home_note = match home {
-        Some(home) => format!(" The user's home folder is {home}; folders such as Documents, Downloads, Desktop and Pictures are inside it."),
+        Some(home) => {
+            format!(" The user's home folder is {home}; folders such as Documents, Downloads, Desktop and Pictures are inside it.")
+        }
         None => String::new(),
     };
     let tool = json!({
@@ -229,8 +245,24 @@ fn model_edge(native: u32, requested: u32) -> u32 {
 }
 
 fn encode_for_model(shot: &RgbImage, edge: u32) -> Result<String> {
+    let longest = shot.width().max(shot.height());
+    encode_scaled(shot, model_edge(longest, edge) as f64 / longest as f64)
+}
+
+/// The screenshot as it is kept in history: within `pixels`, or `None` when
+/// that would be no smaller than what the model was sent in the first place.
+fn encode_for_history(shot: &RgbImage, edge: u32, pixels: u32) -> Result<Option<String>> {
+    let longest = shot.width().max(shot.height());
+    let sent = model_edge(longest, edge) as f64 / longest as f64;
+    let scale = (pixels as f64 / (shot.width() as f64 * shot.height() as f64)).sqrt();
+    if pixels == 0 || scale >= sent * 0.98 {
+        return Ok(None);
+    }
+    encode_scaled(shot, scale).map(Some)
+}
+
+fn encode_scaled(shot: &RgbImage, scale: f64) -> Result<String> {
     let (w, h) = shot.dimensions();
-    let scale = model_edge(w.max(h), edge) as f64 / w.max(h) as f64;
     let mut png = Vec::new();
     let encoder = image::codecs::png::PngEncoder::new_with_quality(
         &mut png,
@@ -396,15 +428,10 @@ fn build_messages(system: &str, task: &str, turns: &[Turn], history_images: usiz
 
 /// What the agent would do first on `shot` for `task`: the grounding eval's
 /// one-step view of the same prompt and image scaling that `run_task` uses.
-pub async fn first_action(
-    llm: &Llm,
-    shot: &RgbImage,
-    platform: &str,
-    task: &str,
-    image_edge: u32,
-) -> Result<crate::action::Decision> {
+pub async fn first_action(llm: &Llm, shot: &RgbImage, platform: &str, task: &str, image_edge: u32) -> Result<crate::action::Decision> {
     let turn = Turn {
         image_b64: encode_for_model(shot, image_edge)?,
+        smaller_b64: None,
         note: "This is the current screen.".to_string(),
         reply: String::new(),
     };
@@ -483,7 +510,8 @@ pub async fn run_task(
             Err(e) => break Outcome::Error(format!("screenshot failed: {e:#}")),
         };
         if let Some(prev) = &previous_shot {
-            let visible = previous_actions.iter().any(|a| !matches!(a, Action::Wait { .. } | Action::MouseMove { .. } | Action::AskUser { .. }));
+            let visible =
+                previous_actions.iter().any(|a| !matches!(a, Action::Wait { .. } | Action::MouseMove { .. } | Action::AskUser { .. }));
             if visible && changed_fraction(prev, &shot) < 0.0002 {
                 note.push_str(" The screen did not change after your last action; it may have had no effect.");
             }
@@ -499,10 +527,20 @@ pub async fn run_task(
             Ok(b) => b,
             Err(e) => break Outcome::Error(format!("encoding screenshot failed: {e:#}")),
         };
+        let smaller_b64 = match encode_for_history(&shot, config.image_edge, config.history_pixels) {
+            Ok(b) => b,
+            Err(e) => break Outcome::Error(format!("encoding screenshot failed: {e:#}")),
+        };
         let encode_ms = clock.elapsed().as_millis() as u64;
         let image_kb = image_b64.len() as u64 * 3 / 4 / 1024;
         previous_shot = Some(shot);
-        turns.push(Turn { image_b64, note: std::mem::take(&mut note), reply: String::new() });
+        // The screenshot before this one is history now.
+        if let Some(past) = turns.last_mut() {
+            if let Some(smaller) = past.smaller_b64.take() {
+                past.image_b64 = smaller;
+            }
+        }
+        turns.push(Turn { image_b64, smaller_b64, note: std::mem::take(&mut note), reply: String::new() });
 
         let clock = Instant::now();
         let messages = build_messages(&system, task, &turns, config.history_images);
@@ -579,7 +617,10 @@ pub async fn run_task(
                 }
                 Ok(next) => batch.push(next),
                 Err(problem) => {
-                    batch_note.push_str(&format!(" Action {} of your reply could not be used ({problem}); it and any after it were not run.", i + 2));
+                    batch_note.push_str(&format!(
+                        " Action {} of your reply could not be used ({problem}); it and any after it were not run.",
+                        i + 2
+                    ));
                     break;
                 }
             }
@@ -693,7 +734,11 @@ pub async fn run_task(
             }
             if let Err(e) = result {
                 let e = scrub(&format!("{e:#}"), &secrets);
-                failure = Some(if batch.len() > 1 { format!("Action {} ({}) failed: {e}.", i + 1, describe(action)) } else { format!("Your last action failed: {e}.") });
+                failure = Some(if batch.len() > 1 {
+                    format!("Action {} ({}) failed: {e}.", i + 1, describe(action))
+                } else {
+                    format!("Your last action failed: {e}.")
+                });
                 break;
             }
         }
@@ -707,7 +752,8 @@ pub async fn run_task(
         }
         entry["ms"]["marks"] = json!(clock.elapsed().as_millis() as u64);
 
-        note = if ran.len() > 1 { "This is the screen after your last actions." } else { "This is the screen after your last action." }.to_string();
+        note = if ran.len() > 1 { "This is the screen after your last actions." } else { "This is the screen after your last action." }
+            .to_string();
         if let Some(failure) = &failure {
             entry["error"] = json!(failure);
             note = failure.clone();
@@ -717,7 +763,11 @@ pub async fn run_task(
             note.push_str(" You have now repeated the same action several times; it is not working, so do something different.");
         }
         if cut_short {
-            note.push_str(&format!(" Only the first {} of your {} actions ran: the screen changed, so the rest were planned on an old screenshot.", ran.len(), batch.len()));
+            note.push_str(&format!(
+                " Only the first {} of your {} actions ran: the screen changed, so the rest were planned on an old screenshot.",
+                ran.len(),
+                batch.len()
+            ));
         }
         note.push_str(&batch_note);
         if let Some(answered) = answered {
@@ -744,6 +794,33 @@ pub async fn run_task(
         let _ = std::fs::write(dir.join("trajectory.json"), serde_json::to_string_pretty(&summary).unwrap_or_default());
     }
     result
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use base64::Engine;
+
+    fn decoded_size(b64: &str) -> (u32, u32) {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
+        image::load_from_memory(&bytes).unwrap().to_rgb8().dimensions()
+    }
+
+    #[test]
+    fn history_screenshots_fit_the_pixel_budget() {
+        let shot = RgbImage::new(1920, 1080);
+        let small = encode_for_history(&shot, 0, 1350 * 28 * 28).unwrap().expect("smaller than 2880 wide");
+        let (w, h) = decoded_size(&small);
+        assert!(w * h <= 1350 * 28 * 28 + 2000 && w > 1300, "{w}x{h}");
+        assert_eq!(decoded_size(&encode_for_model(&shot, 0).unwrap()).0, 2880);
+    }
+
+    #[test]
+    fn history_keeps_full_size_when_the_budget_is_no_smaller() {
+        let shot = RgbImage::new(640, 360);
+        assert!(encode_for_history(&shot, 640, 1350 * 28 * 28).unwrap().is_none());
+        assert!(encode_for_history(&shot, 0, 0).unwrap().is_none());
+    }
 }
 
 #[cfg(test)]
@@ -835,7 +912,7 @@ mod tests {
 
     #[test]
     fn only_recent_turns_keep_their_image() {
-        let turn = |n: &str| Turn { image_b64: "AAAA".into(), note: n.into(), reply: "Thought: x".into() };
+        let turn = |n: &str| Turn { image_b64: "AAAA".into(), smaller_b64: None, note: n.into(), reply: "Thought: x".into() };
         let turns = vec![turn("one"), turn("two"), turn("three")];
         let messages = build_messages("sys", "do it", &turns, 2);
         // system + 3 × (user, assistant)
