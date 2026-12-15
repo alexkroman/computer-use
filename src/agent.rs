@@ -332,15 +332,27 @@ fn changed_near(a: &RgbImage, b: &RgbImage, point: GridPoint) -> f64 {
 
 /// Screenshots until two in a row match, so the model sees a finished
 /// animation or page load rather than a frame from the middle of it.
-fn settled_screenshot(computer: &mut dyn Computer) -> Result<RgbImage> {
-    std::thread::sleep(Duration::from_millis(350));
-    let deadline = Instant::now() + Duration::from_millis(2600);
+///
+/// `before` is the screen as it was before an action that should have changed
+/// it. A screen that has not reacted yet looks settled, so the wait goes on a
+/// little for that case and is short when the reaction is already visible:
+/// most steps then wait about 0.3 s instead of the 0.6 s a fixed delay cost.
+fn settled_screenshot(computer: &mut dyn Computer, before: Option<&RgbImage>) -> Result<RgbImage> {
+    const POLL: Duration = Duration::from_millis(120);
+    /// How long to wait for a first reaction (an app opening, a page loading).
+    const REACTION: Duration = Duration::from_millis(900);
+    const LIMIT: Duration = Duration::from_millis(2600);
+    let started = Instant::now();
+    std::thread::sleep(POLL);
     let mut last = computer.screenshot()?;
     loop {
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(POLL);
         let next = computer.screenshot()?;
+        let waited = started.elapsed();
         // A blinking text cursor changes a few pixels forever; ignore it.
-        if changed_fraction(&last, &next) < 0.0005 || Instant::now() >= deadline {
+        let still = changed_fraction(&last, &next) < 0.0005;
+        let reacted = before.is_none_or(|b| changed_fraction(b, &next) >= 0.0002);
+        if (still && (reacted || waited >= REACTION)) || waited >= LIMIT {
             return Ok(next);
         }
         last = next;
@@ -505,15 +517,15 @@ pub async fn run_task(
             break Outcome::Cancelled;
         }
         let clock = Instant::now();
-        let shot = match settled_screenshot(computer) {
+        let visible =
+            previous_actions.iter().any(|a| !matches!(a, Action::Wait { .. } | Action::MouseMove { .. } | Action::AskUser { .. }));
+        let shot = match settled_screenshot(computer, previous_shot.as_ref().filter(|_| visible)) {
             Ok(s) => s,
             Err(e) => break Outcome::Error(format!("screenshot failed: {e:#}")),
         };
         if let Some(prev) = &previous_shot {
-            let visible =
-                previous_actions.iter().any(|a| !matches!(a, Action::Wait { .. } | Action::MouseMove { .. } | Action::AskUser { .. }));
             if visible && changed_fraction(prev, &shot) < 0.0002 {
-                note.push_str(" The screen did not change after your last action; it may have had no effect.");
+                note.push_str(" The screen looks the same as before your last action. A click that only places the cursor or focuses a field changes nothing visible, so that may be fine; otherwise the action had no effect.");
             }
         }
         let settle_ms = clock.elapsed().as_millis() as u64;
@@ -645,6 +657,12 @@ pub async fn run_task(
             entry["actions"] = json!(batch.iter().map(describe).collect::<Vec<_>>());
         }
         repeats = if previous_told.as_deref() == Some(told.as_str()) { repeats + 1 } else { 0 };
+        // A transcript that shows the same reply several times over is one
+        // the model continues with the same reply again: it once clicked a
+        // spot 38 times running through every warning. Keep one copy.
+        if repeats >= 2 && turns.len() >= 2 {
+            turns.remove(turns.len() - 2);
+        }
         // A loop of two or three actions never repeats one back to back.
         let seen_before = recent.iter().filter(|past| **past == told).count();
         recent.push(told.clone());
@@ -757,10 +775,10 @@ pub async fn run_task(
         if let Some(failure) = &failure {
             entry["error"] = json!(failure);
             note = failure.clone();
-        } else if seen_before >= 3 {
+        } else if seen_before >= 3 && repeats < 2 {
             note.push_str(" You are going round in circles: you have taken this exact action several times recently. The approach is not working; do something different (a menu, a dialog or a keyboard shortcut instead).");
         } else if repeats >= 2 {
-            note.push_str(" You have now repeated the same action several times; it is not working, so do something different.");
+            note.push_str(&format!(" You have now taken this same action {} times in a row. Do not take it again. If it was meant to place the cursor or focus a field, it has done that: carry on with the next step (typing, for example). Otherwise it is not working, so do something different.", repeats + 1));
         }
         if cut_short {
             note.push_str(&format!(

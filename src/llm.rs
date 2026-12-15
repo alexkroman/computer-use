@@ -21,9 +21,12 @@ pub struct LlmConfig {
 
 impl LlmConfig {
     pub const DEFAULT_MODEL: &'static str = "qwen/qwen3.8-27b";
-    /// Measured on a pointing probe: these return accurate click coordinates
-    /// at about a second a call.
-    pub const DEFAULT_PROVIDERS: &'static str = "modal,coreweave,nebius";
+    /// The one host used. On 16 real-window clicks at 2880 px it scored 15
+    /// at 1.7 s a call; Wafer and Nebius scored the same at 2.6 s and Modal
+    /// at 4.9 s, while Reka scored 11 and PrimeIntellect 3. Over nine tasks
+    /// it answered in 2.4 s a step against Modal's 4.2 s. Other hosts are
+    /// never fallen back to; list more in `CUA_PROVIDERS` to allow them.
+    pub const DEFAULT_PROVIDERS: &'static str = "coreweave";
     /// Cerebras returns wrong coordinates for this model on every prompt
     /// style tried (0/7 on the probe), so it is never used.
     pub const DEFAULT_IGNORE: &'static str = "cerebras";
@@ -85,6 +88,9 @@ impl Llm {
         let mut provider = serde_json::Map::new();
         if !c.providers.is_empty() {
             provider.insert("order".into(), json!(c.providers));
+            // Other hosts of the same model click in the wrong place, so a
+            // busy list means a retry here, not a quiet reroute to one.
+            provider.insert("allow_fallbacks".into(), json!(false));
         }
         if !c.ignore_providers.is_empty() {
             provider.insert("ignore".into(), json!(c.ignore_providers));

@@ -61,15 +61,20 @@ impl Computer for X11Computer {
     }
 
     fn screenshot(&mut self) -> Result<RgbImage> {
+        // Raw pixels: compressing a PNG here only to decode it again cost
+        // more than the capture itself, twice or more every step.
+        let (width, height) = self.size()?;
         let out = Command::new("import")
-            .args(["-window", "root", "png:-"])
+            .args(["-window", "root", "-depth", "8", "rgb:-"])
             .env("DISPLAY", &self.display)
             .output()
             .context("running import (ImageMagick)")?;
         if !out.status.success() {
             bail!("import failed: {}", String::from_utf8_lossy(&out.stderr).trim());
         }
-        Ok(image::load_from_memory(&out.stdout)?.to_rgb8())
+        let bytes = out.stdout.len();
+        RgbImage::from_raw(width, height, out.stdout)
+            .with_context(|| format!("import returned {bytes} bytes for a {width}x{height} screen"))
     }
 
     fn mouse_move(&mut self, x: i32, y: i32) -> Result<()> {
