@@ -368,6 +368,11 @@ async fn doctor(cli: &Cli) -> Result<()> {
             Ok(format!("set, model {}", stt.model))
         },
     );
+    let tts = cua::tts::TtsConfig::from_env();
+    check(
+        "text-to-speech",
+        tts.synthesize("Ready.").await.map(|wav| format!("{} answered with {} KB of audio", tts.model, wav.len() / 1024)),
+    );
     if !ok {
         std::process::exit(1);
     }

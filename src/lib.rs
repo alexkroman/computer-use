@@ -12,4 +12,5 @@ pub mod llm;
 pub mod marks;
 pub mod stt;
 pub mod stt_mock;
+pub mod tts;
 pub mod voice;

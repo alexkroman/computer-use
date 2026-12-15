@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, oneshot};
 pub struct VoiceOptions {
     /// When set, only turns that start with this word are commands.
     pub wake_word: Option<String>,
-    /// Speak the outcome aloud (macOS `say`).
+    /// Speak the outcome aloud (AssemblyAI text-to-speech).
     pub speak: bool,
     /// Stop after this many commands (used by tests and file input).
     pub max_commands: Option<usize>,
@@ -87,10 +87,7 @@ impl AskUser for VoiceAsker {
             // Always aloud, whatever --speak says: the user may not be looking
             // at the terminal. Only listen once the question has been said, or
             // the microphone hears it and answers for them.
-            if cfg!(target_os = "macos") {
-                let spoken = question.clone();
-                let _ = tokio::task::spawn_blocking(move || std::process::Command::new("say").arg(spoken).status()).await;
-            }
+            crate::tts::TtsConfig::from_env().say(&question).await;
             eprintln!("🎙  Waiting for your answer (say \"stop\" to cancel).");
             let (tx, rx) = oneshot::channel();
             *pending.lock().expect("pending lock") = Some((question, secret, tx));
@@ -101,9 +98,11 @@ impl AskUser for VoiceAsker {
     }
 }
 
+/// Says the outcome without holding up the next command.
 fn speak(enabled: bool, text: &str) {
-    if enabled && cfg!(target_os = "macos") {
-        let _ = std::process::Command::new("say").arg(text).spawn();
+    if enabled {
+        let text = text.to_string();
+        tokio::spawn(async move { crate::tts::TtsConfig::from_env().say(&text).await });
     }
 }
 
