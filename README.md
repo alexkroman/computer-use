@@ -42,6 +42,21 @@ Check everything at once:
 ./target/release/cua doctor
 ```
 
+`doctor` also moves the pointer a little and back to prove input events get
+through. For the full check of the Mac backend, run the desktop-control test:
+it opens a probe window, drives it with real clicks, drags, scrolls, typing
+and key combinations, and checks what the window received and that a
+screenshot shows it at the right scale. Keep your hands off the mouse and
+keyboard for the half minute it takes.
+
+```bash
+cargo test --test mac_input -- --ignored --nocapture
+```
+
+It prints one PASS or FAIL line per check and leaves the probe's event log, a
+screenshot and `report.txt` in `target/mac-probe/`. It needs the Xcode
+command line tools (`swiftc`).
+
 Then talk to it:
 
 ```bash
@@ -86,9 +101,10 @@ Things that turned out to matter:
 - **Coordinates.** The model points on a 1000×1000 grid whatever the image
   size, so one mapping serves a 1280×800 test screen and a Retina Mac.
 - **Resolution.** At 1280 px wide it misread small text ("482.75" as
-  "462.75"), so small screens are enlarged to 1920 px on the long edge. Large
+  "462.75"), so screenshots are enlarged to at least 2880 px on the long edge. Larger
   screens go to the model at their own size, up to 3840 px: halving a 4K
-  screenshot to 1920 dropped click accuracy on small targets from 87% to 74%.
+  screenshot to 1920 dropped click accuracy on small targets from 87% to 74%,
+  and on real application windows 2880 px lifted icon clicks from 69% to 80%.
 - **Its own console.** The terminal running `cua` shows the model's thoughts
   ("the display shows 391"), and a model checking its work could read its own
   claims back. On a Mac the console's visible area is painted grey in every
@@ -222,7 +238,7 @@ protocol (`src/stt_mock.rs`).
 | `CUA_PROVIDERS`        | `modal,coreweave,nebius`             |
 | `CUA_IGNORE_PROVIDERS` | `cerebras`                           |
 | `CUA_REASONING`        | `none` (`low`, `medium`, `high`)     |
-| `CUA_IMAGE_EDGE`       | `0`: screen size, between 1920 and 3840 |
+| `CUA_IMAGE_EDGE`       | `0`: screen size, between 2880 and 3840 |
 | `CUA_HISTORY_IMAGES`   | `3`                                  |
 | `CUA_STT_MODEL`        | `assemblyai-stt-3-7-realtime-agent`  |
 | `CUA_STT_URL`          | `wss://streaming.assemblyai.com/v3/ws` |

@@ -96,6 +96,12 @@ pub fn from_args(args: &Value) -> Result<Action, String> {
                 Some(Value::String(s)) => vec![s.clone()],
                 _ => Vec::new(),
             };
+            // The model sometimes splits a shortcut the way a click is
+            // written: {"keys": ["s"], "modifiers": ["ctrl"]}.
+            let held = args.get("modifiers").and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut keys: Vec<String> =
+                held.iter().filter_map(|k| k.as_str().map(str::to_string)).filter(|m| !keys.contains(m)).chain(keys.clone()).collect();
+            keys.dedup();
             if keys.is_empty() {
                 return Err("key needs \"keys\": [\"ctrl\", \"c\"]".into());
             }
@@ -283,6 +289,12 @@ mod tests {
         ));
         assert_eq!(d.thought, "I'll select all.");
         assert!(matches!(d.action, Ok(Action::Key { .. })), "{:?}", d.action);
+    }
+
+    #[test]
+    fn a_shortcut_split_into_keys_and_modifiers_keeps_its_modifiers() {
+        let a = from_args(&json!({"action": "key", "keys": ["s"], "modifiers": ["ctrl"]}));
+        assert_eq!(a, Ok(Action::Key { keys: vec!["ctrl".into(), "s".into()] }));
     }
 
     #[test]
