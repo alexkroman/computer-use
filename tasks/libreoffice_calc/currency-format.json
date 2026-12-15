@@ -26,6 +26,7 @@
   "related_apps": [
     "libreoffice_calc"
   ],
+  "checker_family": "spreadsheet content/format",
   "evaluator": {
     "func": "check_include_exclude",
     "postconfig": [

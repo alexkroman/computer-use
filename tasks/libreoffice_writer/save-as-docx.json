@@ -26,6 +26,7 @@
   "related_apps": [
     "libreoffice_writer"
   ],
+  "checker_family": "document content/format",
   "evaluator": {
     "func": "check_include_exclude",
     "result": {

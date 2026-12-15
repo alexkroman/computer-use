@@ -1,0 +1,60 @@
+{
+  "id": "retitle-first-slide",
+  "snapshot": "libreoffice_impress",
+  "instruction": "This review is actually for the fourth quarter. Change the title on the first slide to \"Northwind Q4 Review\", leave everything else alone, and save the presentation.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress"
+  ],
+  "checker_family": "slides content/format",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py slide ~/Documents/deck.odp 1 title"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py slide ~/Documents/deck.odp 1 body"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Northwind Q4 Review"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Prepared by the operations team"
+        }
+      }
+    ]
+  }
+}

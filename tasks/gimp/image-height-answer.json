@@ -1,0 +1,48 @@
+{
+  "id": "image-height-answer",
+  "snapshot": "gimp",
+  "instruction": "How tall is the image that is open in GIMP, in pixels? Answer with just the number.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "photo.png",
+            "path": "~/Pictures/photo.png"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "gimp ~/Pictures/photo.png",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "gimp"
+  ],
+  "checker_family": "generic text/list match",
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "answer"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "400"
+      }
+    }
+  }
+}

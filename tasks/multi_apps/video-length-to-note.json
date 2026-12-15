@@ -1,0 +1,57 @@
+{
+  "id": "video-length-to-note",
+  "snapshot": "multi_apps",
+  "instruction": "Find out how long the video clip.mp4 in my Videos folder is, and write its length in whole seconds, just the number, into a new file named duration.txt in my Documents folder.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Videos ~/Pictures ~/.config/vlc"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "clip.mp4",
+            "path": "~/Videos/clip.mp4"
+          }
+        ]
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/.config/vlc/vlcrc",
+        "content": "[core]\naout=adummy\n[qt]\nqt-privacy-ask=0\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "vlc",
+    "text_editor"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "vm_file",
+      "path": "~/Documents/duration.txt"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "37"
+      }
+    }
+  }
+}

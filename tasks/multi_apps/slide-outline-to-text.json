@@ -1,0 +1,51 @@
+{
+  "id": "slide-outline-to-text",
+  "snapshot": "multi_apps",
+  "instruction": "Make a plain text file named outline.txt in my Documents folder that lists the title of every slide in the open presentation, one title per line, in the order the slides appear.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress",
+    "text_editor"
+  ],
+  "checker_family": "document content/format",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "grep -v '^ *$' ~/Documents/outline.txt | sed 's/ *$//' | tr '\\n' '|'"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Northwind Q3 Review|Highlights|Risks|Budget|Timeline|"
+      }
+    }
+  }
+}

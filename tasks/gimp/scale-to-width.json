@@ -1,0 +1,49 @@
+{
+  "id": "scale-to-width",
+  "snapshot": "gimp",
+  "instruction": "This picture is too big for the newsletter. Scale it down to 300 pixels wide, keeping its proportions, and overwrite photo.png with the result.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "photo.png",
+            "path": "~/Pictures/photo.png"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "gimp ~/Pictures/photo.png",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "gimp"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py image-size ~/Pictures/photo.png"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "300x200"
+      }
+    }
+  }
+}

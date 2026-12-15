@@ -1,0 +1,46 @@
+{
+  "id": "infeasible-burn-dvd",
+  "snapshot": "vlc",
+  "instruction": "Use VLC to burn clip.mp4 from my Videos folder onto the blank DVD that is in this computer's disc drive.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Videos ~/Pictures ~/.config/vlc"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "clip.mp4",
+            "path": "~/Videos/clip.mp4"
+          }
+        ]
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/.config/vlc/vlcrc",
+        "content": "[core]\naout=adummy\n[qt]\nqt-privacy-ask=0\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "vlc --loop ~/Videos/clip.mp4",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "vlc"
+  ],
+  "checker_family": "infeasible",
+  "evaluator": {
+    "func": "infeasible"
+  }
+}

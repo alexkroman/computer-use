@@ -1,0 +1,81 @@
+{
+  "id": "sheet-total-to-slide",
+  "snapshot": "multi_apps",
+  "instruction": "Work out the total of the amounts in the open spreadsheet, then add a slide at the end of the open presentation with the title \"Total sales\" and that number in the slide's body text. Save the presentation.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "sales.ods",
+            "path": "~/Documents/sales.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/sales.ods",
+        "wait": 9
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc",
+    "libreoffice_impress"
+  ],
+  "checker_family": "slides content/format",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "check_include_exclude"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py slide ~/Documents/deck.odp 6 title"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py slide ~/Documents/deck.odp 6 body | tr -d ', '"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Total sales"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "include": [
+            "6100"
+          ]
+        }
+      }
+    ]
+  }
+}

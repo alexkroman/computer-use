@@ -1,0 +1,48 @@
+{
+  "id": "image-widths-to-sheet",
+  "snapshot": "multi_apps",
+  "instruction": "My Pictures folder contains three images. Record each one in a new spreadsheet saved as images.ods in my Documents folder: the file name in column A and its width in pixels in column B, sorted by file name, with no header row.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures && cd ~/Pictures && convert -size 640x360 xc:teal harbour.png && convert -size 1024x768 xc:orange market.png && convert -size 800x800 xc:navy sunset.png"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "pcmanfm ~/Pictures",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os",
+    "gimp",
+    "libreoffice_calc"
+  ],
+  "checker_family": "spreadsheet content/format",
+  "evaluator": {
+    "func": "exact_match",
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true' --outdir ~/.eval ~/Documents/images.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py csv-norm ~/.eval/images.csv"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "harbour.png,640|market.png,1024|sunset.png,800"
+      }
+    }
+  }
+}

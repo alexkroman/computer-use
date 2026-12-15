@@ -1,0 +1,86 @@
+{
+  "id": "phone-into-letter",
+  "snapshot": "multi_apps",
+  "instruction": "Find the support phone number on the Contact page of the website open in the browser and add it as a new last line of the open letter, after the signature. Save the letter.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/index.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "letter.odt",
+            "path": "~/Documents/letter.odt"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --writer ~/Documents/letter.odt",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "libreoffice_writer"
+  ],
+  "checker_family": "document content/format",
+  "evaluator": {
+    "func": [
+      "check_include_exclude",
+      "exact_match"
+    ],
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to txt:Text --outdir ~/.eval ~/Documents/letter.odt >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": [
+      {
+        "type": "vm_file",
+        "path": "~/.eval/letter.txt"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "grep -v '^ *$' ~/.eval/letter.txt | tail -1 | grep -c 555-0142"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "include": [
+            "Regards",
+            "Dear team"
+          ]
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "1"
+        }
+      }
+    ]
+  }
+}

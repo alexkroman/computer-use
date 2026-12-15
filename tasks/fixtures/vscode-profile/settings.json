@@ -1,0 +1,8 @@
+{
+  "workbench.startupEditor": "none",
+  "chat.disableAIFeatures": true,
+  "telemetry.telemetryLevel": "off",
+  "update.mode": "none",
+  "security.workspace.trust.enabled": false,
+  "extensions.autoUpdate": "off"
+}

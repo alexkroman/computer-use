@@ -34,6 +34,7 @@
     "libreoffice_calc",
     "text_editor"
   ],
+  "checker_family": "generic text/list match",
   "evaluator": {
     "func": "number_match",
     "result": {

@@ -1,0 +1,49 @@
+{
+  "id": "export-jpeg",
+  "snapshot": "gimp",
+  "instruction": "Export the image that is open in GIMP as a JPEG file named photo.jpg in my Pictures folder. The default quality settings are fine.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "photo.png",
+            "path": "~/Pictures/photo.png"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "gimp ~/Pictures/photo.png",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "gimp"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "identify -format '%m' ~/Pictures/photo.jpg"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "JPEG"
+      }
+    }
+  }
+}

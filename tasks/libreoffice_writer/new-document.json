@@ -15,6 +15,7 @@
   "related_apps": [
     "libreoffice_writer"
   ],
+  "checker_family": "document content/format",
   "evaluator": {
     "func": "fuzzy_match",
     "postconfig": [

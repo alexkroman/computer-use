@@ -21,6 +21,7 @@
   "related_apps": [
     "os"
   ],
+  "checker_family": "generic text/list match",
   "evaluator": {
     "func": "check_include_exclude",
     "result": {

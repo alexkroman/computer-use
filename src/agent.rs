@@ -32,7 +32,17 @@ pub struct AgentConfig {
 
 impl Default for AgentConfig {
     fn default() -> Self {
-        Self { max_steps: 30, history_images: 3, image_edge: 1920, run_dir: None, verbose: true, home: std::env::var("HOME").ok() }
+        // Both can be set from the environment, so an experiment reaches the
+        // benchmark's per-task subprocesses without new plumbing.
+        let from_env = |name: &str, default: u32| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
+        Self {
+            max_steps: 30,
+            history_images: from_env("CUA_HISTORY_IMAGES", 3) as usize,
+            image_edge: from_env("CUA_IMAGE_EDGE", 0),
+            run_dir: None,
+            verbose: true,
+            home: std::env::var("HOME").ok(),
+        }
     }
 }
 
@@ -126,9 +136,21 @@ For each function call, return a json object with function name and arguments wi
     )
 }
 
+/// Long edge of the image the model is sent. `0` means automatic: small
+/// screens are enlarged to 1920 and large ones go at their own size up to
+/// 3840. Halving a 4K screen to 1920 cost 12 points of click accuracy on
+/// small targets (74% -> 87% on the high-resolution set at full size).
+fn model_edge(native: u32, requested: u32) -> u32 {
+    if requested == 0 {
+        native.clamp(1920, 3840)
+    } else {
+        requested
+    }
+}
+
 fn encode_for_model(shot: &RgbImage, edge: u32) -> Result<String> {
     let (w, h) = shot.dimensions();
-    let scale = edge as f64 / w.max(h) as f64;
+    let scale = model_edge(w.max(h), edge) as f64 / w.max(h) as f64;
     let mut png = Vec::new();
     let encoder = image::codecs::png::PngEncoder::new_with_quality(
         &mut png,
@@ -466,6 +488,80 @@ pub async fn run_task(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::computer::Button;
+
+    /// Records what was asked of it.
+    #[derive(Default)]
+    struct Recorder(Vec<String>);
+    impl Computer for Recorder {
+        fn platform(&self) -> &'static str {
+            "linux"
+        }
+        fn size(&mut self) -> Result<(u32, u32)> {
+            Ok((1001, 1001))
+        }
+        fn screenshot(&mut self) -> Result<image::RgbImage> {
+            Ok(image::RgbImage::new(1, 1))
+        }
+        fn mouse_move(&mut self, _: i32, _: i32) -> Result<()> {
+            Ok(())
+        }
+        fn click(&mut self, x: i32, y: i32, _: Button, count: u32) -> Result<()> {
+            self.0.push(format!("click {x},{y} x{count}"));
+            Ok(())
+        }
+        fn drag(&mut self, _: (i32, i32), _: (i32, i32)) -> Result<()> {
+            Ok(())
+        }
+        fn scroll(&mut self, _: i32, _: i32, _: i32, _: i32) -> Result<()> {
+            Ok(())
+        }
+        fn type_text(&mut self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn key(&mut self, _: &[crate::keys::KeyTok]) -> Result<()> {
+            Ok(())
+        }
+        fn hold(&mut self, keys: &[crate::keys::KeyTok], down: bool) -> Result<()> {
+            if !keys.is_empty() {
+                self.0.push(format!("{} {}", if down { "down" } else { "up" }, keys.len()));
+            }
+            Ok(())
+        }
+        fn open(&mut self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn cursor(&mut self) -> Option<(i32, i32)> {
+            None
+        }
+    }
+
+    /// A click with no modifiers once failed outright ("no keys given"),
+    /// which silently sank a whole benchmark run.
+    #[test]
+    fn plain_click_needs_no_modifiers() {
+        let mut computer = Recorder::default();
+        let click = Action::Click { at: (500.0, 250.0), button: Button::Left, count: 1, modifiers: vec![] };
+        execute(&mut computer, &click).unwrap();
+        assert_eq!(computer.0, ["click 500,250 x1"]);
+    }
+
+    #[test]
+    fn modifiers_are_held_around_the_click() {
+        let mut computer = Recorder::default();
+        let click = Action::Click { at: (0.0, 0.0), button: Button::Left, count: 1, modifiers: vec!["shift".into()] };
+        execute(&mut computer, &click).unwrap();
+        assert_eq!(computer.0, ["down 1", "click 0,0 x1", "up 1"]);
+    }
+
+    #[test]
+    fn automatic_image_size_keeps_large_screens_sharp() {
+        assert_eq!(model_edge(1280, 0), 1920);
+        assert_eq!(model_edge(2560, 0), 2560);
+        assert_eq!(model_edge(3840, 0), 3840);
+        assert_eq!(model_edge(5120, 0), 3840);
+        assert_eq!(model_edge(3840, 1920), 1920);
+    }
 
     #[test]
     fn grid_maps_onto_the_whole_screen() {

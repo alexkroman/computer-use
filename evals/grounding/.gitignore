@@ -1,1 +1,5 @@
-/data/
+/data/*
+!/data/own/
+/data/own/*
+!/data/own/real-*.png
+/node_modules/

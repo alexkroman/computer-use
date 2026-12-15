@@ -1,0 +1,56 @@
+{
+  "id": "hide-media-title",
+  "snapshot": "vlc",
+  "instruction": "Stop VLC from showing the media title on top of the video when playback starts. Change it in the preferences and save them.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Videos ~/Pictures ~/.config/vlc"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "clip.mp4",
+            "path": "~/Videos/clip.mp4"
+          }
+        ]
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/.config/vlc/vlcrc",
+        "content": "[core]\naout=adummy\n[qt]\nqt-privacy-ask=0\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "vlc",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "vlc"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py ini-get ~/.config/vlc/vlcrc video-title-show"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "0"
+      }
+    }
+  }
+}

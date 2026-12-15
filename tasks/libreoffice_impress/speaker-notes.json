@@ -1,0 +1,43 @@
+{
+  "id": "speaker-notes",
+  "snapshot": "libreoffice_impress",
+  "instruction": "Add the speaker note \"Mention the two pilot customers\" to the Highlights slide of the open presentation so I remember it while presenting, then save it.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress"
+  ],
+  "checker_family": "slides content/format",
+  "evaluator": {
+    "func": "fuzzy_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py slide ~/Documents/deck.odp 2 notes"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Mention the two pilot customers"
+      }
+    }
+  }
+}

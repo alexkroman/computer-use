@@ -1,0 +1,66 @@
+{
+  "id": "flip-horizontal",
+  "snapshot": "gimp",
+  "instruction": "Mirror the open image left to right, so that the red half ends up on the right-hand side, and write the result back over photo.png.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "photo.png",
+            "path": "~/Pictures/photo.png"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "gimp ~/Pictures/photo.png",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "gimp"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py pixel ~/Pictures/photo.png 0.05 0.75"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py pixel ~/Pictures/photo.png 0.95 0.75"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "blue"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "red"
+        }
+      }
+    ]
+  }
+}

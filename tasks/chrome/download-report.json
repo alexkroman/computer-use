@@ -22,6 +22,7 @@
   "related_apps": [
     "chrome"
   ],
+  "checker_family": "browser state",
   "evaluator": {
     "func": "exact_match",
     "postconfig": [

@@ -1,0 +1,43 @@
+{
+  "id": "export-pdf",
+  "snapshot": "libreoffice_impress",
+  "instruction": "Export the open presentation as a PDF named deck.pdf in my Documents folder, so I can email it to someone who does not have LibreOffice installed.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "head -c 4 ~/Documents/deck.pdf"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "%PDF"
+      }
+    }
+  }
+}

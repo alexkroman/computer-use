@@ -1,0 +1,66 @@
+{
+  "id": "grayscale-copy",
+  "snapshot": "gimp",
+  "instruction": "Convert the open image to grayscale and export it as photo-gray.png in my Pictures folder. The original photo.png must stay exactly as it is.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "photo.png",
+            "path": "~/Pictures/photo.png"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "gimp ~/Pictures/photo.png",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "gimp"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py pixel ~/Pictures/photo-gray.png 0.05 0.75"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "cmp -s ~/Pictures/photo.png $CUA_FIXTURES/photo.png && echo same"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "gray"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "same"
+        }
+      }
+    ]
+  }
+}

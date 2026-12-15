@@ -1,0 +1,43 @@
+{
+  "id": "add-bullet",
+  "snapshot": "libreoffice_impress",
+  "instruction": "On the Risks slide of the open presentation, add a third bullet point that reads \"Currency exposure\" below the two that are already there, and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress"
+  ],
+  "checker_family": "slides content/format",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py slide ~/Documents/deck.odp 3 body"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Supplier delays in the north|Hiring behind plan|Currency exposure"
+      }
+    }
+  }
+}

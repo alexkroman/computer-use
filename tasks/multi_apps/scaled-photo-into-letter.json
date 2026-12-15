@@ -1,0 +1,78 @@
+{
+  "id": "scaled-photo-into-letter",
+  "snapshot": "multi_apps",
+  "instruction": "Make a smaller copy of photo.png from my Pictures folder that is 300 pixels wide, saved as photo-small.png in the same folder, then insert that smaller picture at the end of the open letter and save the letter.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "photo.png",
+            "path": "~/Pictures/photo.png"
+          }
+        ]
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "letter.odt",
+            "path": "~/Documents/letter.odt"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --writer ~/Documents/letter.odt",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "gimp",
+    "libreoffice_writer"
+  ],
+  "checker_family": "document content/format",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py image-size ~/Pictures/photo-small.png"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py image-count ~/Documents/letter.odt"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "300x200"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "1"
+        }
+      }
+    ]
+  }
+}

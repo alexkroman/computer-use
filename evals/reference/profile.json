@@ -1,0 +1,258 @@
+{
+  "grounding": {
+    "osworld-g": {
+      "items": 564,
+      "resolution": {
+        "1920x1080": 0.7004,
+        "1280x720": 0.2926,
+        "1280x800": 0.0071
+      },
+      "category": {
+        "text_matching": 0.4628,
+        "element_recognition": 0.3936,
+        "fine_grained_manipulation": 0.0851,
+        "layout_understanding": 0.0426,
+        "refusal": 0.016
+      },
+      "target_size": {
+        "1-2%": 0.5553,
+        "<1%": 0.2383,
+        "2-4%": 0.1447,
+        "4-8%": 0.0447,
+        "8-16%": 0.0128,
+        ">16%": 0.0043
+      },
+      "element_types": {
+        "Label": 0.2216,
+        "Icon": 0.208,
+        "Button": 0.1732,
+        "Dropdown Menu": 0.0637,
+        "Toolbar": 0.0518,
+        "Table": 0.0272,
+        "Sidebar": 0.0263,
+        "Dialog/Modal": 0.0263,
+        "Checkbox": 0.0238,
+        "Text Field/Input Box": 0.0238,
+        "Slider": 0.0195,
+        "Menu Bar": 0.0178,
+        "List": 0.0178,
+        "Stepper": 0.0153,
+        "Banner/Notification": 0.0127,
+        "Image": 0.011,
+        "Tab": 0.0102,
+        "/": 0.0076,
+        "Pagination Control": 0.0068,
+        "Color Picker": 0.0059,
+        "Toggle/Switch": 0.0034,
+        "Grid": 0.0034,
+        "Divider": 0.0034,
+        "Tree View": 0.0034,
+        "Accordion/Collapsible Panel": 0.0025,
+        "Panel/Container": 0.0025,
+        "Radio Button": 0.0025,
+        "Date Picker": 0.0025,
+        "Search Bar": 0.0017,
+        "Window Border": 0.0008,
+        "Drawer": 0.0008,
+        "Input Box": 0.0008,
+        "Menu bar": 0.0008,
+        "Window Hierarchy": 0.0008
+      },
+      "instruction_words": {
+        "median": 6,
+        "p10": 3,
+        "p90": 11,
+        "mean": 6.49
+      },
+      "refusal_share": 0.0957
+    },
+    "screenspot-pro": {
+      "items": 1581,
+      "resolution": {
+        "2.5K-4K": 0.5503,
+        "4K and up": 0.3751,
+        "under 2.5K": 0.0746
+      },
+      "ui_type": {
+        "text": 0.618,
+        "icon": 0.382
+      },
+      "platform": {
+        "windows": 0.5863,
+        "macos": 0.382,
+        "linux": 0.0316
+      },
+      "app_group": {
+        "Creative": 0.2157,
+        "Dev": 0.1891,
+        "CAD": 0.1651,
+        "Scientific": 0.1607,
+        "Office": 0.1455,
+        "OS": 0.124
+      },
+      "target_size": {
+        "<1%": 0.7166,
+        "1-2%": 0.2486,
+        "2-4%": 0.0304,
+        "4-8%": 0.0044
+      },
+      "instruction_words": {
+        "median": 4,
+        "p10": 2,
+        "p90": 8,
+        "mean": 4.6
+      }
+    },
+    "screenspot-v2": {
+      "items": 1272,
+      "split": {
+        "mobile/text": 0.228,
+        "web/text": 0.184,
+        "mobile/icon": 0.1659,
+        "web/icon": 0.1596,
+        "desktop/text": 0.1525,
+        "desktop/icon": 0.1101
+      },
+      "platform": {
+        "shop": 0.1926,
+        "ios": 0.1871,
+        "android": 0.1659,
+        "windows": 0.125,
+        "macos": 0.1156,
+        "tool": 0.0943,
+        "forum": 0.0621,
+        "gitlab": 0.0574
+      },
+      "instruction_words": {
+        "median": 4,
+        "p10": 2,
+        "p90": 6,
+        "mean": 4.07
+      }
+    }
+  },
+  "osworld": {
+    "tasks": 368,
+    "domain": {
+      "multi_apps": 0.2745,
+      "libreoffice_calc": 0.1277,
+      "libreoffice_impress": 0.1277,
+      "chrome": 0.1223,
+      "gimp": 0.0707,
+      "os": 0.0652,
+      "libreoffice_writer": 0.0625,
+      "vs_code": 0.0625,
+      "vlc": 0.0462,
+      "thunderbird": 0.0408
+    },
+    "checker_family": {
+      "spreadsheet content/format": 0.153,
+      "pdf/image/media file": 0.1484,
+      "generic text/list match": 0.1416,
+      "slides content/format": 0.137,
+      "document content/format": 0.121,
+      "app or OS setting": 0.1096,
+      "browser state": 0.1073,
+      "infeasible": 0.0594,
+      "other": 0.0228
+    },
+    "setup_step_types": {
+      "download": 0.2678,
+      "launch": 0.262,
+      "execute": 0.1488,
+      "open": 0.1488,
+      "activate_window": 0.0614,
+      "chrome_open_tabs": 0.0499,
+      "command": 0.0278,
+      "sleep": 0.0134,
+      "googledrive": 0.0077,
+      "login": 0.0077,
+      "execute_with_verification": 0.0019,
+      "chrome_close_tabs": 0.001,
+      "update_browse_history": 0.001,
+      "host_reference_date": 0.001
+    },
+    "related_apps": {
+      "chrome": 0.1754,
+      "os": 0.1714,
+      "libreoffice_calc": 0.1169,
+      "libreoffice_impress": 0.1109,
+      "libreoffice_writer": 0.0948,
+      "gimp": 0.0726,
+      "vscode": 0.0565,
+      "thunderbird": 0.0544,
+      "vlc": 0.0464,
+      "libreoffice calc": 0.0363,
+      "terminal": 0.0141,
+      "vs_code": 0.0121,
+      "pdf": 0.0101,
+      "image": 0.006,
+      "calc": 0.004,
+      "writer": 0.004,
+      "browser": 0.002,
+      "OS": 0.002,
+      "Chrome": 0.002,
+      "Writer": 0.002,
+      "ubuntu_media_player": 0.002,
+      "picard": 0.002,
+      "libreoffice": 0.002
+    },
+    "instruction_words": {
+      "median": 26,
+      "p10": 10,
+      "p90": 53,
+      "mean": 29.32
+    },
+    "setup_steps": {
+      "median": 2,
+      "p10": 2,
+      "p90": 5,
+      "mean": 2.83
+    },
+    "infeasible_share": 0.0707,
+    "multi_checker_share": 0.1386,
+    "starts_from_a_file_share": 0.7092
+  },
+  "macosworld": {
+    "tasks": 231,
+    "category": {
+      "sys_apps": 0.1645,
+      "productivity": 0.1515,
+      "advanced": 0.1299,
+      "multi_apps": 0.1255,
+      "file_management": 0.1255,
+      "safety": 0.1255,
+      "sys_and_interface": 0.1255,
+      "media": 0.0519
+    },
+    "instruction_words": {
+      "median": 18,
+      "p10": 7,
+      "p90": 37,
+      "mean": 19.65
+    }
+  },
+  "windowsagentarena": {
+    "tasks": 154,
+    "domain": {
+      "libreoffice_calc": 0.1558,
+      "vs_code": 0.1558,
+      "vlc": 0.1364,
+      "file_explorer": 0.1234,
+      "libreoffice_writer": 0.1234,
+      "chrome": 0.1104,
+      "msedge": 0.0844,
+      "settings": 0.0325,
+      "clock": 0.026,
+      "windows_calc": 0.0195,
+      "microsoft_paint": 0.0195,
+      "notepad": 0.013
+    },
+    "instruction_words": {
+      "median": 19,
+      "p10": 10,
+      "p90": 47,
+      "mean": 22.98
+    }
+  }
+}

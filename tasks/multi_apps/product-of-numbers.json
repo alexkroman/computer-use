@@ -30,6 +30,7 @@
     "text_editor",
     "calculator"
   ],
+  "checker_family": "generic text/list match",
   "evaluator": {
     "func": "number_match",
     "result": {

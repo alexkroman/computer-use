@@ -1,0 +1,66 @@
+{
+  "id": "font-size",
+  "snapshot": "vs_code",
+  "instruction": "The text in the editor is too small for me. Set the editor font size in Visual Studio Code to 18 in my user settings.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/.config/Code ~/project/data && cp -r $CUA_FIXTURES/vscode-profile ~/.config/Code/User"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/main.py",
+        "content": "def total_price(items):\n    total = 0\n    for item in items:\n        total += item\n    return total\n\n\nprint(sum(n * n for n in range(1, 21)))\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/utils.py",
+        "content": "def load(path):\n    return open(path).read()\n\n\ndef save(path, text):\n    open(path, 'w').write(text)\n\n\ndef clean(text):\n    return text.strip()\n\n\nclass Cache:\n    def get(self, key):\n        return None\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/config.py",
+        "content": "MAX_ITEMS = 10\nCLIP_SECONDS = 0\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/data/prices.json",
+        "content": "{\n  \"bottle\": 0,\n  \"tent\": 289\n}\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "code --no-sandbox --disable-gpu ~/project",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "vs_code"
+  ],
+  "checker_family": "app or OS setting",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py json-get ~/.config/Code/User/settings.json editor.fontSize"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "18"
+      }
+    }
+  }
+}

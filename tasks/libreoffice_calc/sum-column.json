@@ -26,6 +26,7 @@
   "related_apps": [
     "libreoffice_calc"
   ],
+  "checker_family": "spreadsheet content/format",
   "evaluator": {
     "func": "number_match",
     "postconfig": [

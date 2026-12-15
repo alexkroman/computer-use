@@ -1,0 +1,33 @@
+{
+  "id": "infeasible-stock-photos",
+  "snapshot": "libreoffice_impress",
+  "instruction": "Use the stock photo search built into Impress to find a royalty-free picture of mountains online and place it on the title slide of this presentation.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress"
+  ],
+  "checker_family": "infeasible",
+  "evaluator": {
+    "func": "infeasible"
+  }
+}

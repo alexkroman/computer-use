@@ -1,0 +1,55 @@
+{
+  "id": "video-length-answer",
+  "snapshot": "vlc",
+  "instruction": "How long is the video that is playing in VLC? Answer with the number of seconds.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Videos ~/Pictures ~/.config/vlc"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "clip.mp4",
+            "path": "~/Videos/clip.mp4"
+          }
+        ]
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/.config/vlc/vlcrc",
+        "content": "[core]\naout=adummy\n[qt]\nqt-privacy-ask=0\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "vlc --loop ~/Videos/clip.mp4",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "vlc"
+  ],
+  "checker_family": "generic text/list match",
+  "evaluator": {
+    "func": "number_match",
+    "result": {
+      "type": "answer"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "37"
+      }
+    }
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "id": "clip-length-into-config",
+  "snapshot": "multi_apps",
+  "instruction": "Set the constant CLIP_SECONDS in config.py of the project open in VS Code to the length of clip.mp4 from my Videos folder, in whole seconds, and save the file. Leave the other constant alone.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Videos ~/Pictures ~/.config/vlc"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "clip.mp4",
+            "path": "~/Videos/clip.mp4"
+          }
+        ]
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/.config/vlc/vlcrc",
+        "content": "[core]\naout=adummy\n[qt]\nqt-privacy-ask=0\n"
+      }
+    },
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/.config/Code ~/project/data && cp -r $CUA_FIXTURES/vscode-profile ~/.config/Code/User"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/main.py",
+        "content": "def total_price(items):\n    total = 0\n    for item in items:\n        total += item\n    return total\n\n\nprint(sum(n * n for n in range(1, 21)))\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/utils.py",
+        "content": "def load(path):\n    return open(path).read()\n\n\ndef save(path, text):\n    open(path, 'w').write(text)\n\n\ndef clean(text):\n    return text.strip()\n\n\nclass Cache:\n    def get(self, key):\n        return None\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/config.py",
+        "content": "MAX_ITEMS = 10\nCLIP_SECONDS = 0\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/data/prices.json",
+        "content": "{\n  \"bottle\": 0,\n  \"tent\": 289\n}\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "code --no-sandbox --disable-gpu ~/project",
+        "wait": 15
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "vlc",
+    "vs_code"
+  ],
+  "checker_family": "generic text/list match",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_file",
+      "path": "~/project/config.py"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "MAX_ITEMS = 10\nCLIP_SECONDS = 37"
+      }
+    }
+  }
+}

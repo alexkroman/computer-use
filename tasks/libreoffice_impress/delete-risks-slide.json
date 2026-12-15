@@ -1,0 +1,43 @@
+{
+  "id": "delete-risks-slide",
+  "snapshot": "libreoffice_impress",
+  "instruction": "The Risks slide should not go to the client. Remove that slide from the open presentation, leave the others in their current order, and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress"
+  ],
+  "checker_family": "slides content/format",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py slide-titles ~/Documents/deck.odp"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Northwind Q3 Review|Highlights|Budget|Timeline"
+      }
+    }
+  }
+}

@@ -26,6 +26,7 @@
   "related_apps": [
     "libreoffice_writer"
   ],
+  "checker_family": "generic text/list match",
   "evaluator": {
     "func": "number_match",
     "result": {

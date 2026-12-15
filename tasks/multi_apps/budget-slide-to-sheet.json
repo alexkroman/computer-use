@@ -1,0 +1,52 @@
+{
+  "id": "budget-slide-to-sheet",
+  "snapshot": "multi_apps",
+  "instruction": "Copy the three budget lines from the Budget slide of the open presentation into a new spreadsheet saved as budget.ods in my Documents folder: item names in column A and the amounts as plain numbers in column B, starting in row 1.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress",
+    "libreoffice_calc"
+  ],
+  "checker_family": "spreadsheet content/format",
+  "evaluator": {
+    "func": "exact_match",
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true' --outdir ~/.eval ~/Documents/budget.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py csv-norm ~/.eval/budget.csv"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Travel,18000|Equipment,42500|Training,9200"
+      }
+    }
+  }
+}

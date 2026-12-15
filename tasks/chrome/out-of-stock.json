@@ -22,6 +22,7 @@
   "related_apps": [
     "chrome"
   ],
+  "checker_family": "generic text/list match",
   "evaluator": {
     "func": "fuzzy_match",
     "result": {

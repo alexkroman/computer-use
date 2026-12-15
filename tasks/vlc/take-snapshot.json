@@ -1,0 +1,56 @@
+{
+  "id": "take-snapshot",
+  "snapshot": "vlc",
+  "instruction": "Take a snapshot of the video that is playing in VLC using its own snapshot feature. One picture is enough; leave it where VLC saves it.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Videos ~/Pictures ~/.config/vlc"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "clip.mp4",
+            "path": "~/Videos/clip.mp4"
+          }
+        ]
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/.config/vlc/vlcrc",
+        "content": "[core]\naout=adummy\n[qt]\nqt-privacy-ask=0\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "vlc --loop ~/Videos/clip.mp4",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "vlc"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "ls ~/Pictures/vlcsnap-*.png ~/vlcsnap-*.png 2>/dev/null | head -1 | grep -c vlcsnap"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "1"
+      }
+    }
+  }
+}

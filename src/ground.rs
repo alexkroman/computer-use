@@ -2,7 +2,7 @@
 //!
 //! Each item is a screenshot, an instruction and the region a correct click
 //! lands in, taken from public grounding benchmarks (OSWorld-G, ScreenSpot-v2,
-//! ScreenSpot-Pro; see `evals/grounding/prepare.py`). The screenshot goes
+//! ScreenSpot-Pro; see `evals/reference`). The screenshot goes
 //! through the agent's own prompt and image scaling, so the number says how
 //! well *this agent* clicks, not how well the bare model does.
 

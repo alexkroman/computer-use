@@ -1,0 +1,43 @@
+{
+  "id": "save-as-powerpoint",
+  "snapshot": "libreoffice_impress",
+  "instruction": "The client only uses Microsoft Office. Save a copy of the open presentation in PowerPoint format as deck.pptx in my Documents folder, with all five slides.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress"
+  ],
+  "checker_family": "slides content/format",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "unzip -Z1 ~/Documents/deck.pptx | grep -c '^ppt/slides/slide[0-9]*.xml$'"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "5"
+      }
+    }
+  }
+}

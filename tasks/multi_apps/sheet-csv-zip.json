@@ -1,0 +1,51 @@
+{
+  "id": "sheet-csv-zip",
+  "snapshot": "multi_apps",
+  "instruction": "Save a copy of the open spreadsheet as sales.csv in my Documents folder, then put both sales.ods and sales.csv into a zip archive named sales.zip in my home directory.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "sales.ods",
+            "path": "~/Documents/sales.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/sales.ods",
+        "wait": 9
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc",
+    "os"
+  ],
+  "checker_family": "app or OS setting",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "unzip -Z1 ~/sales.zip | xargs -n1 basename | sort | tr '\\n' ' '"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "sales.csv sales.ods"
+      }
+    }
+  }
+}

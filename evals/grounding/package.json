@@ -1,0 +1,8 @@
+{
+  "name": "cua-grounding-set",
+  "private": true,
+  "description": "Generates this repository's own click-accuracy set.",
+  "dependencies": {
+    "lucide-static": "0.544.0"
+  }
+}

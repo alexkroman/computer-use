@@ -1,0 +1,56 @@
+{
+  "id": "one-instance",
+  "snapshot": "vlc",
+  "instruction": "I keep ending up with several VLC windows. Change VLC's preferences so that only one instance is allowed to run at a time, and save the preferences.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Videos ~/Pictures ~/.config/vlc"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "clip.mp4",
+            "path": "~/Videos/clip.mp4"
+          }
+        ]
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/.config/vlc/vlcrc",
+        "content": "[core]\naout=adummy\n[qt]\nqt-privacy-ask=0\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "vlc",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "vlc"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py ini-get ~/.config/vlc/vlcrc one-instance"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "1"
+      }
+    }
+  }
+}

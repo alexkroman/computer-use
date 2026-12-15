@@ -15,6 +15,7 @@
   "related_apps": [
     "os"
   ],
+  "checker_family": "infeasible",
   "evaluator": {
     "func": "infeasible"
   }

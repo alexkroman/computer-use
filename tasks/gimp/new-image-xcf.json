@@ -1,0 +1,49 @@
+{
+  "id": "new-image-xcf",
+  "snapshot": "gimp",
+  "instruction": "In GIMP, create a new blank image that is 640 pixels wide and 480 pixels tall, and save it as banner.xcf in my Pictures folder.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "photo.png",
+            "path": "~/Pictures/photo.png"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "gimp ~/Pictures/photo.png",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "gimp"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py image-size ~/Pictures/banner.xcf"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "640x480"
+      }
+    }
+  }
+}

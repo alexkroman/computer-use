@@ -32,6 +32,7 @@
   "related_apps": [
     "libreoffice_writer"
   ],
+  "checker_family": "infeasible",
   "evaluator": {
     "func": "infeasible"
   }

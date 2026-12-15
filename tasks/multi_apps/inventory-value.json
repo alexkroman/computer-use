@@ -30,6 +30,7 @@
     "chrome",
     "os"
   ],
+  "checker_family": "generic text/list match",
   "evaluator": {
     "func": "number_match",
     "result": {

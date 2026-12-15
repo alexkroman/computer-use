@@ -22,6 +22,7 @@
   "related_apps": [
     "os"
   ],
+  "checker_family": "generic text/list match",
   "evaluator": {
     "func": "exact_match",
     "result": {

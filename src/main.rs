@@ -59,8 +59,8 @@ enum Command {
     Doctor,
     /// Measure click accuracy on a grounding set (see evals/grounding).
     Ground {
-        /// A manifest written by evals/grounding/prepare.py.
-        #[arg(long, default_value = "evals/grounding/quick.jsonl")]
+        /// A manifest of click targets (see evals/grounding).
+        #[arg(long, default_value = "evals/grounding/suite.jsonl")]
         set: PathBuf,
         #[arg(long, default_value_t = 8)]
         jobs: usize,
@@ -70,8 +70,8 @@ enum Command {
         /// Which platform's prompt to use: linux or macos.
         #[arg(long, default_value = "linux")]
         platform: String,
-        /// Long edge the screenshot is scaled to before the model sees it.
-        #[arg(long, default_value_t = 1920)]
+        /// Long edge the screenshot is scaled to before the model sees it; 0 picks it from the screen size.
+        #[arg(long, default_value_t = 0)]
         image_edge: u32,
     },
     /// Run the OSWorld-style benchmark (Linux).

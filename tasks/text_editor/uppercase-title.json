@@ -22,6 +22,7 @@
   "related_apps": [
     "text_editor"
   ],
+  "checker_family": "document content/format",
   "evaluator": {
     "func": "exact_match",
     "result": {

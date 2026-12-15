@@ -13,6 +13,7 @@ NS = {
     "fo": "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",
     "draw": "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0",
     "config": "urn:oasis:names:tc:opendocument:xmlns:config:1.0",
+    "presentation": "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0",
 }
 
 
@@ -70,6 +71,33 @@ def text_prop(path, needle, prop):
                     return value
         return styles.get(p.get(q("text:style-name")), {}).get(prop, "")
     return ""
+
+
+def slides(path):
+    """One dict per slide: title, body text (notes left out), notes text, image count."""
+    out = []
+    for page in part(path, "content.xml").iter(q("draw:page")):
+        title, body, notes, images = "", [], "", 0
+        for child in page:
+            if child.tag == q("presentation:notes"):
+                notes = " ".join(text_of(p) for p in child.iter(q("text:p"))).strip()
+                continue
+            images += sum(1 for _ in child.iter(q("draw:image")))
+            words = [text_of(p) for p in child.iter(q("text:p")) if text_of(p).strip()]
+            if child.get(q("presentation:class")) == "title":
+                title = " ".join(words)
+            else:
+                body += words
+        out.append({"title": title.strip(), "body": body, "notes": notes, "images": images})
+    return out
+
+
+def jsonc(path):
+    """Settings files may carry // comments and trailing commas."""
+    import re
+    text = open(os.path.expanduser(path)).read()
+    text = re.sub(r'("(?:[^"\\\\]|\\\\.)*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", text, flags=re.S)
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
 
 
 def rows(path, sheet=0):
@@ -138,6 +166,37 @@ def main():
             if cells:
                 out.append(",".join(cells))
         print("|".join(out))
+    elif cmd == "slide-titles":  # FILE: every slide's title, joined by "|"
+        print("|".join(s["title"] for s in slides(args[0])))
+    elif cmd == "slide":  # FILE N FIELD(title|body|notes|images), N is 1-based
+        value = slides(args[0])[int(args[1]) - 1][args[2]]
+        print("|".join(value) if isinstance(value, list) else value)
+    elif cmd == "json-get":  # FILE KEY: one top-level key of a JSON settings file
+        value = jsonc(args[0]).get(args[1], "")
+        print(value if isinstance(value, str) else json.dumps(value))
+    elif cmd == "ini-get":  # FILE KEY: last uncommented KEY=VALUE line
+        value = ""
+        for line in open(os.path.expanduser(args[0])):
+            if line.strip().startswith(args[1] + "="):
+                value = line.strip().split("=", 1)[1]
+        print(value)
+    elif cmd == "image-size":  # FILE: WIDTHxHEIGHT, read by ImageMagick; XCF read from its header
+        import struct, subprocess
+        path = os.path.expanduser(args[0])
+        if path.endswith(".xcf"):
+            head = open(path, "rb").read(22)
+            print("%dx%d" % struct.unpack(">II", head[14:22]) if head.startswith(b"gimp xcf") else "")
+        else:
+            print(subprocess.run(["identify", "-format", "%wx%h", path + "[0]"], capture_output=True, text=True).stdout)
+    elif cmd == "pixel":  # FILE XFRACTION YFRACTION: red, blue, white, gray or other
+        import subprocess
+        fx = "%%[fx:int(255*p{w*%s,h*%s}.r)] %%[fx:int(255*p{w*%s,h*%s}.g)] %%[fx:int(255*p{w*%s,h*%s}.b)]" % ((args[1], args[2]) * 3)
+        out = subprocess.run(["convert", os.path.expanduser(args[0]) + "[0]", "-format", fx, "info:"], capture_output=True, text=True).stdout
+        r, g, b = (int(v) for v in out.split())
+        spread = max(r, g, b) - min(r, g, b)
+        print("white" if min(r, g, b) > 230 else "gray" if spread < 12 else "red" if r > b + 60 else "blue" if b > r + 60 else "other")
+    elif cmd == "image-count":  # FILE: pictures embedded in a text document
+        print(sum(1 for _ in part(args[0], "content.xml").iter(q("draw:image"))))
     elif cmd == "submissions":  # every form submission, sorted, as key=value lists
         lines = []
         for line in open(os.path.expanduser("~/submissions.jsonl")):

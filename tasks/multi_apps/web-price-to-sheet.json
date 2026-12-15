@@ -41,6 +41,7 @@
     "chrome",
     "libreoffice_calc"
   ],
+  "checker_family": "generic text/list match",
   "evaluator": {
     "func": "exact_match",
     "postconfig": [

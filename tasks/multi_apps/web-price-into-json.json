@@ -1,0 +1,98 @@
+{
+  "id": "web-price-into-json",
+  "snapshot": "multi_apps",
+  "instruction": "In data/prices.json of the project open in VS Code, set the price for \"bottle\" to the price of the Glacier Bottle 1L shown on the website that is open in the browser. Keep the file valid JSON and save it.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/index.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/.config/Code ~/project/data && cp -r $CUA_FIXTURES/vscode-profile ~/.config/Code/User"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/main.py",
+        "content": "def total_price(items):\n    total = 0\n    for item in items:\n        total += item\n    return total\n\n\nprint(sum(n * n for n in range(1, 21)))\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/utils.py",
+        "content": "def load(path):\n    return open(path).read()\n\n\ndef save(path, text):\n    open(path, 'w').write(text)\n\n\ndef clean(text):\n    return text.strip()\n\n\nclass Cache:\n    def get(self, key):\n        return None\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/config.py",
+        "content": "MAX_ITEMS = 10\nCLIP_SECONDS = 0\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/data/prices.json",
+        "content": "{\n  \"bottle\": 0,\n  \"tent\": 289\n}\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "code --no-sandbox --disable-gpu ~/project",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "vs_code"
+  ],
+  "checker_family": "generic text/list match",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py json-get ~/project/data/prices.json bottle"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py json-get ~/project/data/prices.json tent"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "24.95"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "289"
+        }
+      }
+    ]
+  }
+}
