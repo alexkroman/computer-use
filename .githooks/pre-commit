@@ -4,12 +4,14 @@
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
-mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR)
+staged=()
+while IFS= read -r line; do staged+=("$line"); done < <(git diff --cached --name-only --diff-filter=ACMR)
 [ "${#staged[@]}" -eq 0 ] && exit 0
 
 # A file staged in part would have its unstaged half swept into the commit
 # when the formatter's changes are re-staged, so leave those to their author.
-mapfile -t partial < <(git diff --name-only -- "${staged[@]}")
+partial=()
+while IFS= read -r line; do partial+=("$line"); done < <(git diff --name-only -- "${staged[@]}")
 if [ "${#partial[@]}" -gt 0 ]; then
   echo "pre-commit: these files have unstaged changes too; stage or stash them first:"
   printf '  %s\n' "${partial[@]}"

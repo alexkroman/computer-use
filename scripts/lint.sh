@@ -6,6 +6,9 @@
 #
 # A tool that is not installed is skipped with a note, so the hook works on a
 # machine that has only the Rust toolchain. CI runs the check mode.
+#
+# No `mapfile`: macOS ships bash 3.2, where it does not exist, and every file
+# list would come back empty with nothing but Rust checked.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
@@ -44,7 +47,8 @@ fi
 run "cargo clippy" cargo clippy --quiet --all-targets -- -D warnings
 
 # --- Python -----------------------------------------------------------------
-mapfile -t python < <(tracked '*.py')
+python=()
+while IFS= read -r line; do python+=("$line"); done < <(tracked '*.py')
 if [ "${#python[@]}" -gt 0 ] && have ruff; then
   if [ -n "$fix" ]; then
     run "ruff format" ruff format --quiet "${python[@]}"
@@ -56,7 +60,8 @@ if [ "${#python[@]}" -gt 0 ] && have ruff; then
 fi
 
 # --- Shell ------------------------------------------------------------------
-mapfile -t shell < <(tracked '*.sh' '.githooks/*')
+shell=()
+while IFS= read -r line; do shell+=("$line"); done < <(tracked '*.sh' '.githooks/*')
 if [ "${#shell[@]}" -gt 0 ]; then
   if have shfmt; then
     if [ -n "$fix" ]; then
@@ -69,7 +74,8 @@ if [ "${#shell[@]}" -gt 0 ]; then
 fi
 
 # --- Swift ------------------------------------------------------------------
-mapfile -t swift < <(tracked '*.swift')
+swift=()
+while IFS= read -r line; do swift+=("$line"); done < <(tracked '*.swift')
 if [ "${#swift[@]}" -gt 0 ] && have swift-format; then
   [ -n "$fix" ] && run "swift-format" swift-format format -i "${swift[@]}"
   run "swift-format lint" swift-format lint --strict "${swift[@]}"
@@ -77,7 +83,8 @@ fi
 
 # --- Markdown, YAML, JavaScript, CSS, JSON config ----------------------------
 if have prettier; then
-  mapfile -t other < <(tracked '*.md' '*.yml' '*.yaml' '*.cjs' '*.js' '*.css' '.prettierrc.json')
+  other=()
+  while IFS= read -r line; do other+=("$line"); done < <(tracked '*.md' '*.yml' '*.yaml' '*.cjs' '*.js' '*.css' '.prettierrc.json')
   if [ "${#other[@]}" -gt 0 ]; then
     if [ -n "$fix" ]; then
       run "prettier" prettier --log-level warn --write "${other[@]}"

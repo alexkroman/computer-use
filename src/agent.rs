@@ -334,12 +334,16 @@ fn changed_near(a: &RgbImage, b: &RgbImage, point: GridPoint) -> f64 {
 /// animation or page load rather than a frame from the middle of it.
 ///
 /// `before` is the screen as it was before an action that should have changed
-/// it. A screen that has not reacted yet looks settled, so the wait goes on a
-/// little for that case and is short when the reaction is already visible:
-/// most steps then wait about 0.3 s instead of the 0.6 s a fixed delay cost.
+/// it. A screen that has not reacted yet looks settled, so how long to wait
+/// depends on how much has changed since `before`:
+/// - a large change (a window, a page, a dialog) is the reaction itself, and
+///   two matching frames end the wait at once;
+/// - a small one may be only a hover highlight or a pressed button ahead of
+///   the real response, so it gets `SMALL_CHANGE` first;
+/// - none at all gets `REACTION`, for an app that is slow to respond.
 fn settled_screenshot(computer: &mut dyn Computer, before: Option<&RgbImage>) -> Result<RgbImage> {
     const POLL: Duration = Duration::from_millis(120);
-    /// How long to wait for a first reaction (an app opening, a page loading).
+    const SMALL_CHANGE: Duration = Duration::from_millis(500);
     const REACTION: Duration = Duration::from_millis(900);
     const LIMIT: Duration = Duration::from_millis(2600);
     let started = Instant::now();
@@ -351,8 +355,13 @@ fn settled_screenshot(computer: &mut dyn Computer, before: Option<&RgbImage>) ->
         let waited = started.elapsed();
         // A blinking text cursor changes a few pixels forever; ignore it.
         let still = changed_fraction(&last, &next) < 0.0005;
-        let reacted = before.is_none_or(|b| changed_fraction(b, &next) >= 0.0002);
-        if (still && (reacted || waited >= REACTION)) || waited >= LIMIT {
+        let enough = match before.map(|b| changed_fraction(b, &next)) {
+            None => Duration::ZERO,
+            Some(changed) if changed >= 0.01 => Duration::ZERO,
+            Some(changed) if changed >= 0.0002 => SMALL_CHANGE,
+            Some(_) => REACTION,
+        };
+        if (still && waited >= enough) || waited >= LIMIT {
             return Ok(next);
         }
         last = next;
@@ -603,6 +612,10 @@ pub async fn run_task(
                 }
                 note = format!("Your last reply could not be used: {problem}. Reply with a Thought line and a <tool_call>.");
                 previous_actions.clear();
+                // An unusable reply breaks a run of repeats: the turn before
+                // the next reply is this one, not a copy of it.
+                previous_told = None;
+                repeats = 0;
                 continue;
             }
         };
@@ -660,8 +673,14 @@ pub async fn run_task(
         // A transcript that shows the same reply several times over is one
         // the model continues with the same reply again: it once clicked a
         // spot 38 times running through every warning. Keep one copy.
-        if repeats >= 2 && turns.len() >= 2 {
-            turns.remove(turns.len() - 2);
+        // Only a turn that really is a copy goes, and never a question: its
+        // note carries the user's answer.
+        if repeats >= 2 && turns.len() >= 2 && !batch.iter().any(|a| matches!(a, Action::AskUser { .. })) {
+            // The same calls, whatever the wording of the thought before them.
+            let calls = |turn: &Turn| turn.reply.find("<tool_call>").map(|at| turn.reply[at..].to_string());
+            if calls(&turns[turns.len() - 2]) == calls(&turns[turns.len() - 1]) {
+                turns.remove(turns.len() - 2);
+            }
         }
         // A loop of two or three actions never repeats one back to back.
         let seen_before = recent.iter().filter(|past| **past == told).count();

@@ -101,14 +101,16 @@ impl Llm {
         body
     }
 
-    /// One chat completion, retried on transport errors, 429 and 5xx.
+    /// One chat completion, retried on transport errors, 429 and 5xx for
+    /// about half a minute: with one host and no fallback, a brief outage or
+    /// rate limit there would otherwise end the task.
     pub async fn complete(&self, messages: &[Value]) -> Result<Completion> {
         let body = self.body(messages);
         let url = format!("{}/chat/completions", self.config.base_url.trim_end_matches('/'));
         let mut last = anyhow!("no attempt made");
-        for attempt in 0..5u32 {
+        for attempt in 0..8u32 {
             if attempt > 0 {
-                tokio::time::sleep(Duration::from_millis(700 * 2u64.pow(attempt - 1))).await;
+                tokio::time::sleep(Duration::from_millis((700 * 2u64.pow(attempt - 1)).min(6000))).await;
             }
             let sent = self.client.post(&url).bearer_auth(&self.config.api_key).json(&body).send().await;
             let response = match sent {
@@ -125,7 +127,10 @@ impl Llm {
             }
             if !status.is_success() {
                 last = anyhow!("OpenRouter {status}: {}", snippet(&text));
-                if status.is_client_error() && status.as_u16() != 429 && status.as_u16() != 408 {
+                // 404 is how OpenRouter says none of the listed hosts is
+                // available right now.
+                let transient = matches!(status.as_u16(), 404 | 408 | 429) && !(status.as_u16() == 404 && self.config.providers.is_empty());
+                if status.is_client_error() && !transient {
                     return Err(last);
                 }
                 continue;
