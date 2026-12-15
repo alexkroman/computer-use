@@ -1,0 +1,107 @@
+{
+  "id": "long-format-report",
+  "snapshot": "libreoffice_writer",
+  "instruction": "Tidy up the open report before it goes out: give the first line the Heading 1 style, make the last paragraph (the one starting \"Prepared by\") italic and right-aligned, add a page header that says Confidential, add a footer showing the page number, and switch the page to landscape. Save the document.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "review.odt",
+            "path": "~/Documents/review.odt"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --writer ~/Documents/review.odt",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_writer"
+  ],
+  "checker_family": "document content/format",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match",
+      "match_in_list",
+      "fuzzy_match",
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py heading-level ~/Documents/review.odt 'Quarterly Review'"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py text-prop ~/Documents/review.odt 'Prepared by' font-style"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py text-prop ~/Documents/review.odt 'Prepared by' text-align"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py header-text ~/Documents/review.odt"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py footer-page-number ~/Documents/review.odt"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py orientation ~/Documents/review.odt"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "1"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "italic"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": [
+            "end",
+            "right"
+          ]
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Confidential"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "yes"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "landscape"
+        }
+      }
+    ]
+  }
+}

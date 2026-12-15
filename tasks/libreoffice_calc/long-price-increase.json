@@ -1,0 +1,43 @@
+{
+  "id": "long-price-increase",
+  "snapshot": "libreoffice_calc",
+  "instruction": "Prices go up 10 percent next month. In the open spreadsheet add a column D headed \"New price\" that calculates each product's price plus 10 percent, and a column E headed \"Premium\" that says yes for products whose new price is above 100 and no for the others. Save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "catalog.ods",
+            "path": "~/Documents/catalog.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/catalog.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "checker_family": "spreadsheet content/format",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py sheet ~/Documents/catalog.ods 'catalog'"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Product,Category,Price,New price,Premium|Tent,Camping,289,317.9,yes|Bottle,Accessories,24.95,27.445,no|Runner,Footwear,134.5,147.95,yes|Stove,Camping,74,81.4,no|Runner Pro,Footwear,179,196.9,yes|Lantern,Camping,39,42.9,no|Cap,Accessories,18,19.8,no"
+      }
+    }
+  }
+}

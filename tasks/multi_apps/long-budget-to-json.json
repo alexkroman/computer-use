@@ -1,0 +1,113 @@
+{
+  "id": "long-budget-to-json",
+  "snapshot": "multi_apps",
+  "instruction": "Create a file named budget.json in the data folder of the project open in VS Code. It should be a JSON object with one entry per line item on the Budget slide of the open presentation: the item name in lowercase as the key and the amount as a number, without thousands separators, as the value.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    },
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/.config/Code ~/project/data && cp -r $CUA_FIXTURES/vscode-profile ~/.config/Code/User"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/main.py",
+        "content": "def total_price(items):\n    total = 0\n    for item in items:\n        total += item\n    return total\n\n\nprint(sum(n * n for n in range(1, 21)))\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/utils.py",
+        "content": "def load(path):\n    return open(path).read()\n\n\ndef save(path, text):\n    open(path, 'w').write(text)\n\n\ndef clean(text):\n    return text.strip()\n\n\nclass Cache:\n    def get(self, key):\n        return None\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/config.py",
+        "content": "MAX_ITEMS = 10\nCLIP_SECONDS = 0\n"
+      }
+    },
+    {
+      "type": "write_file",
+      "parameters": {
+        "path": "~/project/data/prices.json",
+        "content": "{\n  \"bottle\": 0,\n  \"tent\": 289\n}\n"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "code --no-sandbox --disable-gpu ~/project",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress",
+    "vs_code"
+  ],
+  "checker_family": "generic text/list match",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py json-get ~/project/data/budget.json travel"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py json-get ~/project/data/budget.json equipment"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py json-get ~/project/data/budget.json training"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "18000"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "42500"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "9200"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "id": "long-crop-thumbnail",
+  "snapshot": "gimp",
+  "instruction": "Make a thumbnail from the open image: crop it to its left half, the red part, then scale the cropped image to 150 pixels wide keeping its proportions, and export it as thumb.png in my Pictures folder. The original photo.png must not change.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "photo.png",
+            "path": "~/Pictures/photo.png"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "gimp ~/Pictures/photo.png",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "gimp"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match",
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py image-size ~/Pictures/thumb.png"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py pixel ~/Pictures/thumb.png 0.92 0.9"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py pixel ~/Pictures/thumb.png 0.5 0.3"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "cmp -s ~/Pictures/photo.png $CUA_FIXTURES/photo.png && echo same"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "150x200"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "red"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "white"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "same"
+        }
+      }
+    ]
+  }
+}

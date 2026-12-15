@@ -1,0 +1,88 @@
+{
+  "id": "long-rotate-export",
+  "snapshot": "gimp",
+  "instruction": "Turn the open image upside down by rotating it 180 degrees, then export the result as a JPEG named photo-rotated.jpg in my Pictures folder and leave the original photo.png untouched.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures"
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "photo.png",
+            "path": "~/Pictures/photo.png"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "gimp ~/Pictures/photo.png",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "gimp"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match",
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "identify -format '%m' ~/Pictures/photo-rotated.jpg"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py pixel ~/Pictures/photo-rotated.jpg 0.05 0.25"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py pixel ~/Pictures/photo-rotated.jpg 0.75 0.7"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "cmp -s ~/Pictures/photo.png $CUA_FIXTURES/photo.png && echo same"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "JPEG"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "blue"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "white"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "same"
+        }
+      }
+    ]
+  }
+}

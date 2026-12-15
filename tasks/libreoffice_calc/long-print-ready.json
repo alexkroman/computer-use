@@ -1,0 +1,105 @@
+{
+  "id": "long-print-ready",
+  "snapshot": "libreoffice_calc",
+  "instruction": "Get the open spreadsheet ready to hand out: freeze the header row so it stays visible when scrolling, make the header row bold, show the amounts as US dollars with two decimal places, set the page to landscape orientation, and rename the sheet to Q3 Sales. Save the file when everything is done.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "sales.ods",
+            "path": "~/Documents/sales.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/sales.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "checker_family": "spreadsheet content/format",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match",
+      "exact_match",
+      "exact_match",
+      "check_include_exclude"
+    ],
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true' --outdir ~/.eval ~/Documents/sales.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py frozen-rows ~/Documents/sales.ods"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py row-bold ~/Documents/sales.ods 1"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py orientation ~/Documents/sales.ods"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py sheets ~/Documents/sales.ods"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "cat ~/.eval/sales.csv"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "1"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "yes"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "landscape"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Q3 Sales"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "include": [
+            "$1,200.00",
+            "$150.00",
+            "$3,400.00"
+          ]
+        }
+      }
+    ]
+  }
+}

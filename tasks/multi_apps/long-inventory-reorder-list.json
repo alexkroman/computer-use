@@ -1,0 +1,76 @@
+{
+  "id": "long-inventory-reorder-list",
+  "snapshot": "multi_apps",
+  "instruction": "Using the open inventory spreadsheet, find every product with a quantity below 20. Write their names, one per line in the order they appear in the sheet, to reorder.txt in my Documents folder. Then add a column D headed \"Value\" to the spreadsheet containing quantity times price for each product, and save the spreadsheet.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "inventory.ods",
+            "path": "~/Documents/inventory.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/inventory.ods",
+        "wait": 9
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "mousepad",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc",
+    "text_editor"
+  ],
+  "checker_family": "spreadsheet content/format",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match"
+    ],
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true' --outdir ~/.eval ~/Documents/inventory.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "grep -v '^ *$' ~/Documents/reorder.txt | tr -d ' ' | tr '\\n' '|'"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py csv-norm ~/.eval/inventory.csv"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Notebook|Stapler|"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Product,Quantity,Price,Value|Pen,40,1.5,60|Notebook,12,4.25,51|Stapler,3,11,33|Folder,25,0.8,20"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "id": "long-category-summary",
+  "snapshot": "libreoffice_calc",
+  "instruction": "In the open spreadsheet, add a second sheet named Summary. On it, list each product category once in column A in alphabetical order, with the total price of that category's products next to it in column B. No header row on the new sheet, and do not change the first sheet. Save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "catalog.ods",
+            "path": "~/Documents/catalog.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/catalog.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "checker_family": "spreadsheet content/format",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match",
+      "exact_match"
+    ],
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true' --outdir ~/.eval ~/Documents/catalog.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py sheets ~/Documents/catalog.ods"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py sheet ~/Documents/catalog.ods 'Summary'"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "sed -n '2p' ~/.eval/catalog.csv"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "catalog,Summary"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Accessories,42.95|Camping,402|Footwear,313.5"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Tent,Camping,289"
+        }
+      }
+    ]
+  }
+}

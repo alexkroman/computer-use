@@ -487,6 +487,99 @@ task("multi_apps", "highlights-to-document", "Create a new Writer document saved
      DECK, "check_include_exclude", {"type": "vm_file", "path": "~/.eval/summary.txt"}, rule(include=["Revenue up 12 percent", "Two new regional offices", "Support backlog cleared"], exclude=["Supplier delays"]),
      postconfig=[lo_txt("summary.odt")], apps=["libreoffice_impress", "libreoffice_writer"], family="document content/format")
 
+# ======== long tier: several requirements per task, every one of them checked
+def sheet(f, name): return cmd(INSPECT + "sheet ~/Documents/%s '%s'" % (f, name))
+def X(v): return rule(expected=v)
+EM = "exact_match"
+task("libreoffice_calc", "long-category-summary", "In the open spreadsheet, add a second sheet named Summary. On it, list each product category once in column A in alphabetical order, with the total price of that category's products next to it in column B. No header row on the new sheet, and do not change the first sheet. Save the file.",
+     calc_doc("catalog.ods"), [EM, EM, EM], [cmd(INSPECT + "sheets ~/Documents/catalog.ods"), sheet("catalog.ods", "Summary"), cmd("sed -n '2p' ~/.eval/catalog.csv")],
+     [X("catalog,Summary"), X("Accessories,42.95|Camping,402|Footwear,313.5"), X("Tent,Camping,289")], postconfig=[TOCSV.format("catalog.ods")])
+task("libreoffice_calc", "long-clean-orders", "This order list has duplicate rows. Remove the duplicates so that each order appears once, sort what is left by Amount from largest to smallest, then add a final row with the word Total in column B and the sum of the amounts in column C. Make the header row bold and save the file.",
+     calc_doc("orders_dup.ods"), [EM, EM], [cmd(INSPECT + "csv-norm ~/.eval/orders_dup.csv"), cmd(INSPECT + "row-bold ~/Documents/orders_dup.ods 1")],
+     [X("Order,Customer,Amount|1003,Marchetti,240|1001,Okafor,120|1002,Lindqvist,85|1004,Nakamura,60|,Total,505"), X("yes")], postconfig=[TOCSV.format("orders_dup.ods")])
+task("libreoffice_calc", "long-print-ready", "Get the open spreadsheet ready to hand out: freeze the header row so it stays visible when scrolling, make the header row bold, show the amounts as US dollars with two decimal places, set the page to landscape orientation, and rename the sheet to Q3 Sales. Save the file when everything is done.",
+     calc_doc("sales.ods"), [EM, EM, EM, EM, "check_include_exclude"],
+     [cmd(INSPECT + "frozen-rows ~/Documents/sales.ods"), cmd(INSPECT + "row-bold ~/Documents/sales.ods 1"), cmd(INSPECT + "orientation ~/Documents/sales.ods"), cmd(INSPECT + "sheets ~/Documents/sales.ods"), cmd("cat ~/.eval/sales.csv")],
+     [X("1"), X("yes"), X("landscape"), X("Q3 Sales"), rule(include=["$1,200.00", "$150.00", "$3,400.00"])], postconfig=[TOCSV.format("sales.ods")])
+task("libreoffice_calc", "long-price-increase", "Prices go up 10 percent next month. In the open spreadsheet add a column D headed \"New price\" that calculates each product's price plus 10 percent, and a column E headed \"Premium\" that says yes for products whose new price is above 100 and no for the others. Save the file.",
+     calc_doc("catalog.ods"), EM, sheet("catalog.ods", "catalog"),
+     X("Product,Category,Price,New price,Premium|Tent,Camping,289,317.9,yes|Bottle,Accessories,24.95,27.445,no|Runner,Footwear,134.5,147.95,yes|Stove,Camping,74,81.4,no|Runner Pro,Footwear,179,196.9,yes|Lantern,Camping,39,42.9,no|Cap,Accessories,18,19.8,no"))
+
+REVIEWF = "~/Documents/review.odt"
+task("libreoffice_writer", "long-format-report", "Tidy up the open report before it goes out: give the first line the Heading 1 style, make the last paragraph (the one starting \"Prepared by\") italic and right-aligned, add a page header that says Confidential, add a footer showing the page number, and switch the page to landscape. Save the document.",
+     REVIEW, [EM, EM, "match_in_list", "fuzzy_match", EM, EM],
+     [cmd(INSPECT + "heading-level %s 'Quarterly Review'" % REVIEWF), cmd(INSPECT + "text-prop %s 'Prepared by' font-style" % REVIEWF), cmd(INSPECT + "text-prop %s 'Prepared by' text-align" % REVIEWF),
+      cmd(INSPECT + "header-text " + REVIEWF), cmd(INSPECT + "footer-page-number " + REVIEWF), cmd(INSPECT + "orientation " + REVIEWF)],
+     [X("1"), X("italic"), rule(expected=["end", "right"]), X("Confidential"), X("yes"), X("landscape")])
+task("libreoffice_writer", "long-table-from-text", "The figures in this report are buried in sentences. At the end of the document, insert a table with three columns and five rows: a header row reading Month, Units, Tickets, then one row for each of the four months with its month number, units shipped and tickets closed, taken from the text. Save the document.",
+     REVIEW, EM, cmd(INSPECT + "table-cells " + REVIEWF), X("Month,Units,Tickets|1,107,43|2,114,46|3,121,49|4,128,52"))
+task("libreoffice_writer", "long-letter-update", "Update the open letter: address it to Priya instead of the team, add a new paragraph just before \"Regards,\" that says \"The offsite is on 14 March.\" and make that sentence bold. Save the letter, and also export it as letter.pdf in my Documents folder.",
+     LETTER, ["check_include_exclude", EM, EM],
+     [{"type": "vm_file", "path": "~/.eval/letter.txt"}, cmd(INSPECT + "text-prop ~/Documents/letter.odt 'offsite is on' font-weight"), cmd("head -c 4 ~/Documents/letter.pdf")],
+     [rule(include=["Dear Priya", "The offsite is on 14 March.", "Regards"], exclude=["Dear team"]), X("bold"), X("%PDF")], postconfig=[lo_txt("letter.odt")])
+
+task("libreoffice_impress", "long-restructure-deck", "Rework the open presentation for the client: delete the Risks slide, move the Timeline slide so it comes second, change the title of the Budget slide to \"Budget 2025\" and give that slide the speaker note \"Ask finance to confirm\", and add a last slide titled \"Questions\". Save it, then export it as deck.pdf in my Documents folder.",
+     DECK, [EM, "fuzzy_match", EM], [cmd(INSPECT + "slide-titles " + DECKF), slide(4, "notes"), cmd("head -c 4 ~/Documents/deck.pdf")],
+     [X("Northwind Q3 Review|Timeline|Highlights|Budget 2025|Questions"), X("Ask finance to confirm"), X("%PDF")])
+task("libreoffice_impress", "long-budget-total-bullet", "On the Budget slide of the open presentation, add a fourth bullet point under the existing three that reads \"Total:\" followed by the sum of the three amounts, written in the same style as the other amounts. Also add the speaker note \"Figures are estimates\" to that slide. Save the presentation.",
+     DECK, [EM, "fuzzy_match"], [cmd(INSPECT + "slide %s 4 body | tr -d ' '" % DECKF), slide(4, "notes")],
+     [X("Travel:18,000|Equipment:42,500|Training:9,200|Total:69,700"), X("Figures are estimates")])
+task("libreoffice_impress", "long-table-slide", "Add a new slide at the end of the open presentation titled \"Budget table\". On it, insert a table with two columns and four rows: a header row with Item and Amount, then the three budget lines from the Budget slide. Save the presentation.",
+     DECK, [EM, "check_include_exclude"], [slide(6, "title"), cmd(INSPECT + "slide %s 6 body" % DECKF)],
+     [X("Budget table"), rule(include=["Item|Amount", "Travel|18,000", "Equipment|42,500", "Training|9,200"])])
+
+task("gimp", "long-crop-thumbnail", "Make a thumbnail from the open image: crop it to its left half, the red part, then scale the cropped image to 150 pixels wide keeping its proportions, and export it as thumb.png in my Pictures folder. The original photo.png must not change.",
+     GIMP, [EM, EM, EM, EM], [cmd(INSPECT + "image-size ~/Pictures/thumb.png"), px("~/Pictures/thumb.png", 0.92, 0.9), px("~/Pictures/thumb.png", 0.5, 0.3), cmd("cmp -s ~/Pictures/photo.png $CUA_FIXTURES/photo.png && echo same")],
+     [X("150x200"), X("red"), X("white"), X("same")])
+task("gimp", "long-rotate-export", "Turn the open image upside down by rotating it 180 degrees, then export the result as a JPEG named photo-rotated.jpg in my Pictures folder and leave the original photo.png untouched.",
+     GIMP, [EM, EM, EM, EM], [cmd("identify -format '%m' ~/Pictures/photo-rotated.jpg"), px("~/Pictures/photo-rotated.jpg", 0.05, 0.25), px("~/Pictures/photo-rotated.jpg", 0.75, 0.7), cmd("cmp -s ~/Pictures/photo.png $CUA_FIXTURES/photo.png && echo same")],
+     [X("JPEG"), X("blue"), X("white"), X("same")])
+
+KEYS = "~/.config/Code/User/keybindings.json"
+PROJECT3 = [wf("~/project/app.py", "from utils import load\n\nresult = old_api(load('in.txt'))\nprint(old_api.__name__)\n"),
+            wf("~/project/tests.py", "def test_old_api():\n    assert old_api('x') == 'x'\n"), wf("~/project/notes.md", "Call `old_api` once per request.\n")]
+task("vs_code", "long-editor-setup", "Set up VS Code the way our team works: turn the minimap off, make it trim trailing whitespace when a file is saved, add a vertical ruler at column 80, and set the editor font size to 16. These all belong in my user settings.",
+     VSCODE, [EM, EM, EM, EM], [setting("editor.minimap.enabled"), setting("files.trimTrailingWhitespace"), cmd(INSPECT + "json-get %s editor.rulers | tr -d ' '" % SETTINGS), setting("editor.fontSize")],
+     [X("false"), X("true"), X("[80]"), X("16")])
+task("vs_code", "long-keybinding", "I want a shortcut for opening a new terminal. In VS Code's keyboard shortcuts, bind Ctrl+Alt+T to the command \"Terminal: Create New Terminal\".",
+     VSCODE, EM, cmd(INSPECT + "keybinding %s ctrl+alt+t" % KEYS), X("workbench.action.terminal.new"))
+task("vs_code", "long-rename-across-files", "The function old_api has been renamed to new_api. Update every mention of old_api in every file of the project that is open in VS Code, including the notes, and make sure all the files are saved.",
+     CODE + PROJECT3 + [launch("code --no-sandbox --disable-gpu ~/project", 15)], [EM, EM],
+     [cmd("cat ~/project/app.py ~/project/tests.py ~/project/notes.md | grep -c new_api"), cmd("cat ~/project/*.py ~/project/*.md | grep -c old_api")], [X("5"), X("0")], family="generic text/list match")
+task("vs_code", "long-restructure-project", "Reorganise the project that is open in VS Code: create a folder named src, move main.py and utils.py into it, rename utils.py to helpers.py while you are at it, and add an empty file named __init__.py to src. config.py stays where it is.",
+     VSCODE, EM, cmd("cd ~/project && ls src | sort | tr '\\n' ' ' && ls *.py | tr '\\n' ' '"), X("__init__.py helpers.py main.py config.py"), family="generic text/list match")
+
+LOGS = ex("mkdir -p ~/logs && cd ~/logs && (for i in 1 2 3 4 5 6 7; do echo \"ERROR disk $i\"; echo \"INFO ok $i\"; done) > web.log && (echo 'INFO start'; echo 'ERROR timeout'; echo 'WARN slow'; echo 'ERROR refused') > api.log && (for i in 1 2 3 4; do echo \"INFO tick $i\"; done; echo 'ERROR oom'; echo 'ERROR oom'; echo 'ERROR oom'; echo 'ERROR oom') > worker.log && echo 'INFO quiet' > cron.log")
+task("os", "long-error-report", "Go through the .log files in the logs folder in my home directory and count the lines containing ERROR in each one. Write the result to error-report.txt in my home directory, one line per file in the form `name: count`, ordered from most errors to fewest, including files with none. Then pack the whole logs folder into logs.tar.gz in my home directory.",
+     [LOGS, XTERM], [EM, EM], [cmd("grep -v '^ *$' ~/error-report.txt | tr -d ' ' | tr '\\n' '|'"), cmd("tar tzf ~/logs.tar.gz | grep -c '\\.log$'")],
+     [X("web.log:7|worker.log:4|api.log:2|cron.log:0|"), X("4")])
+task("os", "long-sort-downloads", "My Downloads folder is a mess. Move the PDFs into a folder named PDFs inside Documents, move the pictures (.jpg and .png) into Pictures, delete every file ending in .tmp, and leave anything else in Downloads. Create folders that do not exist yet.",
+     [ex("mkdir -p ~/Downloads && cd ~/Downloads && touch invoice-march.pdf manual.pdf beach.jpg logo.png cache.tmp session.tmp notes.txt setup.sh data.csv"), launch("pcmanfm ~/Downloads")], [EM, EM, EM],
+     [cmd("ls ~/Documents/PDFs | sort | tr '\\n' ' '"), cmd("ls ~/Pictures | sort | tr '\\n' ' '"), cmd("ls ~/Downloads | sort | tr '\\n' ' '")],
+     [X("invoice-march.pdf manual.pdf"), X("beach.jpg logo.png"), X("data.csv notes.txt setup.sh")])
+
+task("multi_apps", "long-web-prices-to-sheet-and-slide", "Look up the prices of the Summit Tent 3P, the Trail Runner 2 and the Glacier Bottle 1L on the Products page of the website open in the browser. Record them in a new spreadsheet saved as prices.ods in my Documents folder, product name in column A and price as a number in column B, in that order with no header. Then add a slide titled \"Price check\" at the end of the open presentation whose body text gives the total of the three prices, and save the presentation.",
+     [SERVER, chrome("products.html")] + DECK, [EM, EM, "check_include_exclude"],
+     [cmd(INSPECT + "csv-norm ~/.eval/prices.csv"), slide(6, "title"), cmd(INSPECT + "slide %s 6 body" % DECKF)],
+     [X("Summit Tent 3P,289|Trail Runner 2,134.5|Glacier Bottle 1L,24.95"), X("Price check"), rule(include=["448.45"])],
+     postconfig=[TOCSV.format("prices.ods")], apps=["chrome", "libreoffice_calc", "libreoffice_impress"], family="spreadsheet content/format")
+task("multi_apps", "long-sales-summary-letter", "Using the open spreadsheet, add a new paragraph to the open letter just before \"Regards,\" that reads exactly \"Total sales: N. Top item: X.\" where N is the total of all amounts and X is the item with the largest amount. Save the letter, then export it as letter.pdf into a new folder named Outbox in my home directory.",
+     [fx("sales.ods", "~/Documents/sales.ods"), launch(CALC.format("sales.ods"), 9)] + LETTER2, ["check_include_exclude", EM],
+     [{"type": "vm_file", "path": "~/.eval/letter.txt"}, cmd("head -c 4 ~/Outbox/letter.pdf")], [rule(include=["Total sales: 6100. Top item: Monitors.", "Dear team", "Regards"]), X("%PDF")],
+     postconfig=[lo_txt("letter.odt")], apps=["libreoffice_calc", "libreoffice_writer", "os"], family="document content/format")
+task("multi_apps", "long-budget-to-json", "Create a file named budget.json in the data folder of the project open in VS Code. It should be a JSON object with one entry per line item on the Budget slide of the open presentation: the item name in lowercase as the key and the amount as a number, without thousands separators, as the value.",
+     DECK + VSCODE, [EM, EM, EM], [cmd(INSPECT + "json-get ~/project/data/budget.json travel"), cmd(INSPECT + "json-get ~/project/data/budget.json equipment"), cmd(INSPECT + "json-get ~/project/data/budget.json training")],
+     [X("18000"), X("42500"), X("9200")], apps=["libreoffice_impress", "vs_code"])
+task("multi_apps", "long-photo-slide-outline", "Make a copy of photo.png from my Pictures folder scaled to 300 pixels wide, saved as photo-small.png next to it. Insert that smaller picture into the Timeline slide of the open presentation and save the presentation. Finally, write the titles of all the slides, one per line in slide order, to outline.txt in my Documents folder.",
+     [ex("mkdir -p ~/Pictures"), fx("photo.png", PHOTO)] + DECK + [XTERM], [EM, EM, EM],
+     [cmd(INSPECT + "image-size ~/Pictures/photo-small.png"), slide(5, "images"), cmd("grep -v '^ *$' ~/Documents/outline.txt | sed 's/ *$//' | tr '\\n' '|'")],
+     [X("300x200"), X("1"), X(TITLES + "|")], apps=["gimp", "libreoffice_impress", "os"], family="slides content/format")
+task("multi_apps", "long-inventory-reorder-list", "Using the open inventory spreadsheet, find every product with a quantity below 20. Write their names, one per line in the order they appear in the sheet, to reorder.txt in my Documents folder. Then add a column D headed \"Value\" to the spreadsheet containing quantity times price for each product, and save the spreadsheet.",
+     calc_doc("inventory.ods") + [launch("mousepad")], [EM, EM],
+     [cmd("grep -v '^ *$' ~/Documents/reorder.txt | tr -d ' ' | tr '\\n' '|'"), cmd(INSPECT + "csv-norm ~/.eval/inventory.csv")],
+     [X("Notebook|Stapler|"), X("Product,Quantity,Price,Value|Pen,40,1.5,60|Notebook,12,4.25,51|Stapler,3,11,33|Folder,25,0.8,20")],
+     postconfig=[TOCSV.format("inventory.ods")], apps=["libreoffice_calc", "text_editor"], family="spreadsheet content/format")
+
 for domain, t in T:
     os.makedirs(f"{ROOT}/{domain}", exist_ok=True)
     json.dump(t, open(f"{ROOT}/{domain}/{t['id']}.json", "w"), indent=2, ensure_ascii=False)

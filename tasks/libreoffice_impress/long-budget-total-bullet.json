@@ -1,0 +1,60 @@
+{
+  "id": "long-budget-total-bullet",
+  "snapshot": "libreoffice_impress",
+  "instruction": "On the Budget slide of the open presentation, add a fourth bullet point under the existing three that reads \"Total:\" followed by the sum of the three amounts, written in the same style as the other amounts. Also add the speaker note \"Figures are estimates\" to that slide. Save the presentation.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress"
+  ],
+  "checker_family": "slides content/format",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "fuzzy_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py slide ~/Documents/deck.odp 4 body | tr -d ' '"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py slide ~/Documents/deck.odp 4 notes"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Travel:18,000|Equipment:42,500|Training:9,200|Total:69,700"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Figures are estimates"
+        }
+      }
+    ]
+  }
+}

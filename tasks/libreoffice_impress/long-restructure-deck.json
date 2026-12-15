@@ -1,0 +1,71 @@
+{
+  "id": "long-restructure-deck",
+  "snapshot": "libreoffice_impress",
+  "instruction": "Rework the open presentation for the client: delete the Risks slide, move the Timeline slide so it comes second, change the title of the Budget slide to \"Budget 2025\" and give that slide the speaker note \"Ask finance to confirm\", and add a last slide titled \"Questions\". Save it, then export it as deck.pdf in my Documents folder.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_impress"
+  ],
+  "checker_family": "slides content/format",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "fuzzy_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py slide-titles ~/Documents/deck.odp"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py slide ~/Documents/deck.odp 4 notes"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "head -c 4 ~/Documents/deck.pdf"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Northwind Q3 Review|Timeline|Highlights|Budget 2025|Questions"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Ask finance to confirm"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "%PDF"
+        }
+      }
+    ]
+  }
+}

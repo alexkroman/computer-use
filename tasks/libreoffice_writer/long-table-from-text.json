@@ -1,0 +1,43 @@
+{
+  "id": "long-table-from-text",
+  "snapshot": "libreoffice_writer",
+  "instruction": "The figures in this report are buried in sentences. At the end of the document, insert a table with three columns and five rows: a header row reading Month, Units, Tickets, then one row for each of the four months with its month number, units shipped and tickets closed, taken from the text. Save the document.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "review.odt",
+            "path": "~/Documents/review.odt"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --writer ~/Documents/review.odt",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_writer"
+  ],
+  "checker_family": "document content/format",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py table-cells ~/Documents/review.odt"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "Month,Units,Tickets|1,107,43|2,114,46|3,121,49|4,128,52"
+      }
+    }
+  }
+}

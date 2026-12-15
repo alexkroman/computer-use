@@ -1,0 +1,92 @@
+{
+  "id": "long-sales-summary-letter",
+  "snapshot": "multi_apps",
+  "instruction": "Using the open spreadsheet, add a new paragraph to the open letter just before \"Regards,\" that reads exactly \"Total sales: N. Top item: X.\" where N is the total of all amounts and X is the item with the largest amount. Save the letter, then export it as letter.pdf into a new folder named Outbox in my home directory.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "sales.ods",
+            "path": "~/Documents/sales.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/sales.ods",
+        "wait": 9
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "letter.odt",
+            "path": "~/Documents/letter.odt"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --writer ~/Documents/letter.odt",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc",
+    "libreoffice_writer",
+    "os"
+  ],
+  "checker_family": "document content/format",
+  "evaluator": {
+    "func": [
+      "check_include_exclude",
+      "exact_match"
+    ],
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to txt:Text --outdir ~/.eval ~/Documents/letter.odt >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": [
+      {
+        "type": "vm_file",
+        "path": "~/.eval/letter.txt"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "head -c 4 ~/Outbox/letter.pdf"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "include": [
+            "Total sales: 6100. Top item: Monitors.",
+            "Dear team",
+            "Regards"
+          ]
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "%PDF"
+        }
+      }
+    ]
+  }
+}

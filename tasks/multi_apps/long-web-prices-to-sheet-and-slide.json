@@ -1,0 +1,97 @@
+{
+  "id": "long-web-prices-to-sheet-and-slide",
+  "snapshot": "multi_apps",
+  "instruction": "Look up the prices of the Summit Tent 3P, the Trail Runner 2 and the Glacier Bottle 1L on the Products page of the website open in the browser. Record them in a new spreadsheet saved as prices.ods in my Documents folder, product name in column A and price as a number in column B, in that order with no header. Then add a slide titled \"Price check\" at the end of the open presentation whose body text gives the total of the three prices, and save the presentation.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/products.html",
+        "wait": 5
+      }
+    },
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "deck.odp",
+            "path": "~/Documents/deck.odp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --impress ~/Documents/deck.odp",
+        "wait": 10
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome",
+    "libreoffice_calc",
+    "libreoffice_impress"
+  ],
+  "checker_family": "spreadsheet content/format",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match",
+      "check_include_exclude"
+    ],
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true' --outdir ~/.eval ~/Documents/prices.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py csv-norm ~/.eval/prices.csv"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py slide ~/Documents/deck.odp 6 title"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py slide ~/Documents/deck.odp 6 body"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Summit Tent 3P,289|Trail Runner 2,134.5|Glacier Bottle 1L,24.95"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Price check"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "include": [
+            "448.45"
+          ]
+        }
+      }
+    ]
+  }
+}

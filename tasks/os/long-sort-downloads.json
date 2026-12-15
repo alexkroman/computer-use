@@ -1,0 +1,66 @@
+{
+  "id": "long-sort-downloads",
+  "snapshot": "os",
+  "instruction": "My Downloads folder is a mess. Move the PDFs into a folder named PDFs inside Documents, move the pictures (.jpg and .png) into Pictures, delete every file ending in .tmp, and leave anything else in Downloads. Create folders that do not exist yet.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Downloads && cd ~/Downloads && touch invoice-march.pdf manual.pdf beach.jpg logo.png cache.tmp session.tmp notes.txt setup.sh data.csv"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "pcmanfm ~/Downloads",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "checker_family": "generic text/list match",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "ls ~/Documents/PDFs | sort | tr '\\n' ' '"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "ls ~/Pictures | sort | tr '\\n' ' '"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "ls ~/Downloads | sort | tr '\\n' ' '"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "invoice-march.pdf manual.pdf"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "beach.jpg logo.png"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "data.csv notes.txt setup.sh"
+        }
+      }
+    ]
+  }
+}

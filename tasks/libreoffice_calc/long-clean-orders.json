@@ -1,0 +1,68 @@
+{
+  "id": "long-clean-orders",
+  "snapshot": "libreoffice_calc",
+  "instruction": "This order list has duplicate rows. Remove the duplicates so that each order appears once, sort what is left by Amount from largest to smallest, then add a final row with the word Total in column B and the sum of the amounts in column C. Make the header row bold and save the file.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "orders_dup.ods",
+            "path": "~/Documents/orders_dup.ods"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --calc ~/Documents/orders_dup.ods",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_calc"
+  ],
+  "checker_family": "spreadsheet content/format",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match"
+    ],
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true' --outdir ~/.eval ~/Documents/orders_dup.ods >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py csv-norm ~/.eval/orders_dup.csv"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py row-bold ~/Documents/orders_dup.ods 1"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "Order,Customer,Amount|1003,Marchetti,240|1001,Okafor,120|1002,Lindqvist,85|1004,Nakamura,60|,Total,505"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "yes"
+        }
+      }
+    ]
+  }
+}

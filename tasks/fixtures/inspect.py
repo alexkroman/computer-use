@@ -197,6 +197,35 @@ def main():
         print("white" if min(r, g, b) > 230 else "gray" if spread < 12 else "red" if r > b + 60 else "blue" if b > r + 60 else "other")
     elif cmd == "image-count":  # FILE: pictures embedded in a text document
         print(sum(1 for _ in part(args[0], "content.xml").iter(q("draw:image"))))
+    elif cmd == "sheet":  # FILE NAME: a sheet's filled cells, rows joined by "|", numbers by value
+        for table in part(args[0], "content.xml").iter(q("table:table")):
+            if table.get(q("table:name")) != args[1]:
+                continue
+            out = []
+            for row in table.iter(q("table:table-row")):
+                cells = []
+                for cell in row:
+                    if cell.tag not in (q("table:table-cell"), q("table:covered-table-cell")):
+                        continue
+                    value = cell.get(q("office:value"))
+                    shown = ("%g" % float(value)) if value is not None else " ".join(text_of(p) for p in cell.iter(q("text:p"))).strip()
+                    cells += [shown] * min(int(cell.get(q("table:number-columns-repeated"), "1")), 50)
+                while cells and cells[-1] == "":
+                    cells.pop()
+                if cells:
+                    out.append(",".join(cells))
+            print("|".join(out))
+    elif cmd == "table-cells":  # FILE: the first text-document table, rows joined by "|"
+        for table in part(args[0], "content.xml").iter(q("table:table")):
+            out = []
+            for row in table.iter(q("table:table-row")):
+                out.append(",".join(text_of(c).strip() for c in row.iter(q("table:table-cell"))))
+            print("|".join(out))
+            break
+    elif cmd == "keybinding":  # FILE KEY: the command bound to KEY in a VS Code keybindings file
+        for entry in jsonc(args[0]):
+            if entry.get("key", "").lower().replace(" ", "") == args[1]:
+                print(entry.get("command", ""))
     elif cmd == "submissions":  # every form submission, sorted, as key=value lists
         lines = []
         for line in open(os.path.expanduser("~/submissions.jsonl")):

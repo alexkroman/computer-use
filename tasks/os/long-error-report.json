@@ -1,0 +1,55 @@
+{
+  "id": "long-error-report",
+  "snapshot": "os",
+  "instruction": "Go through the .log files in the logs folder in my home directory and count the lines containing ERROR in each one. Write the result to error-report.txt in my home directory, one line per file in the form `name: count`, ordered from most errors to fewest, including files with none. Then pack the whole logs folder into logs.tar.gz in my home directory.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/logs && cd ~/logs && (for i in 1 2 3 4 5 6 7; do echo \"ERROR disk $i\"; echo \"INFO ok $i\"; done) > web.log && (echo 'INFO start'; echo 'ERROR timeout'; echo 'WARN slow'; echo 'ERROR refused') > api.log && (for i in 1 2 3 4; do echo \"INFO tick $i\"; done; echo 'ERROR oom'; echo 'ERROR oom'; echo 'ERROR oom'; echo 'ERROR oom') > worker.log && echo 'INFO quiet' > cron.log"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "xterm -fa DejaVuSansMono -fs 11",
+        "wait": 2
+      }
+    }
+  ],
+  "related_apps": [
+    "os"
+  ],
+  "checker_family": "generic text/list match",
+  "evaluator": {
+    "func": [
+      "exact_match",
+      "exact_match"
+    ],
+    "result": [
+      {
+        "type": "vm_command_line",
+        "command": "grep -v '^ *$' ~/error-report.txt | tr -d ' ' | tr '\\n' '|'"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "tar tzf ~/logs.tar.gz | grep -c '\\.log$'"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "web.log:7|worker.log:4|api.log:2|cron.log:0|"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "4"
+        }
+      }
+    ]
+  }
+}

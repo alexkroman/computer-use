@@ -1,0 +1,86 @@
+{
+  "id": "long-letter-update",
+  "snapshot": "libreoffice_writer",
+  "instruction": "Update the open letter: address it to Priya instead of the team, add a new paragraph just before \"Regards,\" that says \"The offsite is on 14 March.\" and make that sentence bold. Save the letter, and also export it as letter.pdf in my Documents folder.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "download",
+      "parameters": {
+        "files": [
+          {
+            "fixture": "letter.odt",
+            "path": "~/Documents/letter.odt"
+          }
+        ]
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "soffice --norestore --nologo --writer ~/Documents/letter.odt",
+        "wait": 9
+      }
+    }
+  ],
+  "related_apps": [
+    "libreoffice_writer"
+  ],
+  "checker_family": "document content/format",
+  "evaluator": {
+    "func": [
+      "check_include_exclude",
+      "exact_match",
+      "exact_match"
+    ],
+    "postconfig": [
+      {
+        "type": "execute",
+        "parameters": {
+          "command": "rm -rf ~/.eval; soffice --headless -env:UserInstallation=file://$HOME/.lo-eval --convert-to txt:Text --outdir ~/.eval ~/Documents/letter.odt >/dev/null 2>&1; true"
+        }
+      }
+    ],
+    "result": [
+      {
+        "type": "vm_file",
+        "path": "~/.eval/letter.txt"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "python3 $CUA_FIXTURES/inspect.py text-prop ~/Documents/letter.odt 'offsite is on' font-weight"
+      },
+      {
+        "type": "vm_command_line",
+        "command": "head -c 4 ~/Documents/letter.pdf"
+      }
+    ],
+    "expected": [
+      {
+        "type": "rule",
+        "rules": {
+          "include": [
+            "Dear Priya",
+            "The offsite is on 14 March.",
+            "Regards"
+          ],
+          "exclude": [
+            "Dear team"
+          ]
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "bold"
+        }
+      },
+      {
+        "type": "rule",
+        "rules": {
+          "expected": "%PDF"
+        }
+      }
+    ]
+  }
+}
