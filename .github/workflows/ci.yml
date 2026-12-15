@@ -3,7 +3,9 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main]
+    # The repository has no main branch yet, so there is nothing to open a
+    # pull request against: run on the working branches too.
+    branches: [main, "claude/**"]
 
 concurrency:
   group: ci-${{ github.ref }}
