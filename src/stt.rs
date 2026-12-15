@@ -30,9 +30,7 @@ impl SttConfig {
     pub fn from_env() -> Self {
         Self {
             url: std::env::var("CUA_STT_URL").unwrap_or_else(|_| Self::DEFAULT_URL.to_string()),
-            api_key: std::env::var("ASSEMBLYAI_API_KEY")
-                .or_else(|_| std::env::var("ASSEMBLY_API_KEY"))
-                .unwrap_or_default(),
+            api_key: std::env::var("ASSEMBLYAI_API_KEY").or_else(|_| std::env::var("ASSEMBLY_API_KEY")).unwrap_or_default(),
             model: std::env::var("CUA_STT_MODEL").unwrap_or_else(|_| Self::DEFAULT_MODEL.to_string()),
             sample_rate: 16_000,
         }
@@ -40,10 +38,7 @@ impl SttConfig {
 
     pub fn endpoint(&self) -> String {
         let join = if self.url.contains('?') { '&' } else { '?' };
-        format!(
-            "{}{join}sample_rate={}&encoding=pcm_s16le&speech_model={}",
-            self.url, self.sample_rate, self.model
-        )
+        format!("{}{join}sample_rate={}&encoding=pcm_s16le&speech_model={}", self.url, self.sample_rate, self.model)
     }
 }
 
@@ -190,10 +185,7 @@ mod tests {
     fn session_messages() {
         let mut last = None;
         assert_eq!(event_from_message(r#"{"type":"Begin","id":"x","expires_at":1}"#, &mut last), Some(SttEvent::Begin));
-        assert_eq!(
-            event_from_message(r#"{"type":"Termination","audio_duration_seconds":3}"#, &mut last),
-            Some(SttEvent::Closed(None))
-        );
+        assert_eq!(event_from_message(r#"{"type":"Termination","audio_duration_seconds":3}"#, &mut last), Some(SttEvent::Closed(None)));
         assert_eq!(event_from_message("not json", &mut last), None);
         assert_eq!(event_from_message(r#"{"type":"Turn","turn_order":4,"end_of_turn":true,"transcript":""}"#, &mut last), None);
     }

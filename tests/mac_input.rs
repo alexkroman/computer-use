@@ -122,7 +122,8 @@ fn near(event: &Value, point: (i32, i32)) -> bool {
 }
 
 fn mods(event: &Value) -> Vec<String> {
-    let mut names: Vec<String> = event["mods"].as_array().map(|a| a.iter().filter_map(|m| m.as_str().map(String::from)).collect()).unwrap_or_default();
+    let mut names: Vec<String> =
+        event["mods"].as_array().map(|a| a.iter().filter_map(|m| m.as_str().map(String::from)).collect()).unwrap_or_default();
     names.sort();
     names
 }
@@ -191,8 +192,13 @@ fn mac_backend_delivers_what_it_is_asked_to() {
             );
             for name in ["red", "green", "blue", "black"] {
                 let (x, y) = probe.patch(name);
-                let pixel = shot.get_pixel(((x as f64 * kx) as u32).min(shot.width() - 1), ((y as f64 * ky) as u32).min(shot.height() - 1)).0;
-                report.check(&format!("screenshot shows the {name} patch where it is"), colour_name(pixel) == name, format!("pixel {pixel:?} at point ({x}, {y})"));
+                let pixel =
+                    shot.get_pixel(((x as f64 * kx) as u32).min(shot.width() - 1), ((y as f64 * ky) as u32).min(shot.height() - 1)).0;
+                report.check(
+                    &format!("screenshot shows the {name} patch where it is"),
+                    colour_name(pixel) == name,
+                    format!("pixel {pixel:?} at point ({x}, {y})"),
+                );
             }
             let (x, y) = probe.at(400.0, 250.0);
             let pixel = shot.get_pixel((x as f64 * kx) as u32, (y as f64 * ky) as u32).0;
@@ -229,7 +235,10 @@ fn mac_backend_delivers_what_it_is_asked_to() {
         let most = downs.iter().filter_map(|e| e["clicks"].as_u64()).max().unwrap_or(0);
         report.check(
             &format!("left click x{count} lands on the {name} patch"),
-            downs.len() == count as usize && downs.iter().all(|e| near(e, point)) && most == count as u64 && of_type(&events, "leftUp").len() == count as usize,
+            downs.len() == count as usize
+                && downs.iter().all(|e| near(e, point))
+                && most == count as u64
+                && of_type(&events, "leftUp").len() == count as usize,
             format!("target {point:?}; {}", brief(&events)),
         );
     }
@@ -253,7 +262,14 @@ fn mac_backend_delivers_what_it_is_asked_to() {
     report.check(
         "drag presses at the start, moves, releases at the end",
         downs.len() == 1 && near(downs[0], from) && ups.len() == 1 && near(ups[0], to) && !drags.is_empty(),
-        format!("{from:?} -> {to:?}; {} down, {} dragged, {} up; down {:?} up {:?}", downs.len(), drags.len(), ups.len(), downs.first(), ups.first()),
+        format!(
+            "{from:?} -> {to:?}; {} down, {} dragged, {} up; down {:?} up {:?}",
+            downs.len(),
+            drags.len(),
+            ups.len(),
+            downs.first(),
+            ups.first()
+        ),
     );
 
     // --- Scroll ---------------------------------------------------------
@@ -272,7 +288,11 @@ fn mac_backend_delivers_what_it_is_asked_to() {
     mac.scroll(point.0, point.1, 3, 0).expect("scroll");
     let events = probe.after();
     let total: f64 = of_type(&events, "scroll").iter().filter_map(|e| e["dx"].as_f64()).sum();
-    report.check("horizontal scroll arrives as a horizontal scroll", total != 0.0, format!("scrollingDeltaX total {total}; {}", brief(&events)));
+    report.check(
+        "horizontal scroll arrives as a horizontal scroll",
+        total != 0.0,
+        format!("scrollingDeltaX total {total}; {}", brief(&events)),
+    );
 
     // --- Typing ---------------------------------------------------------
     for text in ["hello world", "Hello, World! 123 @#$%&*()_+-=[]{};':\",./<>?", "café naïve — ünïcödé ✓", "one\ntwo"] {
@@ -329,7 +349,10 @@ fn mac_backend_delivers_what_it_is_asked_to() {
         let (keys, foreign): (Vec<&Value>, Vec<&Value>) =
             of_type(&events, "keyDown").into_iter().partition(|e| mods(e).iter().all(|m| wanted_mods.contains(&m.as_str())));
         if !foreign.is_empty() {
-            report.note(format!("{combo}: ignoring key presses from another app: {}", brief(&foreign.into_iter().cloned().collect::<Vec<_>>())));
+            report.note(format!(
+                "{combo}: ignoring key presses from another app: {}",
+                brief(&foreign.into_iter().cloned().collect::<Vec<_>>())
+            ));
         }
         let ok = sent.is_ok()
             && keys.len() == 1
@@ -344,7 +367,11 @@ fn mac_backend_delivers_what_it_is_asked_to() {
     mac.key(&[KeyTok::Char('x')]).expect("key");
     let events = probe.after();
     let keys = of_type(&events, "keyDown");
-    report.check("no modifier is left held after combinations", keys.len() == 1 && mods(keys[0]).is_empty() && keys[0]["chars"] == "x", brief(&events));
+    report.check(
+        "no modifier is left held after combinations",
+        keys.len() == 1 && mods(keys[0]).is_empty() && keys[0]["chars"] == "x",
+        brief(&events),
+    );
 
     // --- Held modifiers around a click (shift-click, cmd-click) ---------
     for (key, name) in [(KeyTok::Shift, "shift"), (KeyTok::Meta, "cmd")] {
@@ -383,5 +410,10 @@ fn mac_backend_delivers_what_it_is_asked_to() {
 
     drop(probe);
     std::fs::write(dir.join("report.txt"), report.lines.join("\n") + "\n").unwrap();
-    assert!(report.failures == 0, "{} check(s) failed:\n{}", report.failures, report.lines.iter().filter(|l| l.starts_with("FAIL")).cloned().collect::<Vec<_>>().join("\n"));
+    assert!(
+        report.failures == 0,
+        "{} check(s) failed:\n{}",
+        report.failures,
+        report.lines.iter().filter(|l| l.starts_with("FAIL")).cloned().collect::<Vec<_>>().join("\n")
+    );
 }

@@ -215,11 +215,7 @@ async fn main() -> Result<()> {
                 Some(path) => cua::audio::wav_source(path, true)?,
                 None => cua::audio::microphone()?,
             };
-            let options = VoiceOptions {
-                wake_word: wake_word.clone(),
-                speak: *speak,
-                max_commands: wav.as_ref().map(|_| 1),
-            };
+            let options = VoiceOptions { wake_word: wake_word.clone(), speak: *speak, max_commands: wav.as_ref().map(|_| 1) };
             voice::run(&llm, computer.as_mut(), stt, audio, &agent_config(&cli), options).await?;
         }
         Command::Transcribe { wav } => {
@@ -359,19 +355,18 @@ async fn doctor(cli: &Cli) -> Result<()> {
         Err(e) => check("input control", Err(e)),
     }
     let llm = llm_from(cli)?;
-    let reply = llm
-        .complete(&[serde_json::json!({"role": "user", "content": "Reply with the single word: ready"})])
-        .await;
-    check(
-        &format!("model {}", llm.config.model),
-        reply.map(|c| format!("answered {:?} via {}", c.content.trim(), c.provider)),
-    );
+    let reply = llm.complete(&[serde_json::json!({"role": "user", "content": "Reply with the single word: ready"})]).await;
+    check(&format!("model {}", llm.config.model), reply.map(|c| format!("answered {:?} via {}", c.content.trim(), c.provider)));
     #[cfg(target_os = "macos")]
     check("microphone", microphone_check().await);
     let stt = SttConfig::from_env();
     check(
         "AssemblyAI key",
-        if stt.api_key.is_empty() { Err(anyhow::anyhow!("ASSEMBLYAI_API_KEY is not set")) } else { Ok(format!("set, model {}", stt.model)) },
+        if stt.api_key.is_empty() {
+            Err(anyhow::anyhow!("ASSEMBLYAI_API_KEY is not set"))
+        } else {
+            Ok(format!("set, model {}", stt.model))
+        },
     );
     if !ok {
         std::process::exit(1);
@@ -387,7 +382,7 @@ async fn bench_all(cli: &Cli, tasks_dir: &std::path::Path, filter: Option<&str>,
     for path in find_tasks(tasks_dir)? {
         let task = load_task(&path)?;
         let name = format!("{}/{}", task.domain, task.id);
-        let wanted = filter.map_or(true, |f| f.split(',').any(|part| name.contains(part.trim())));
+        let wanted = filter.is_none_or(|f| f.split(',').any(|part| name.contains(part.trim())));
         if wanted {
             for run in 0..repeat.max(1) {
                 queue.push((path.clone(), name.clone(), run));
@@ -415,7 +410,8 @@ async fn bench_all(cli: &Cli, tasks_dir: &std::path::Path, filter: Option<&str>,
             loop {
                 let next = queue.lock().expect("queue lock").pop();
                 let Some((index, (path, name, run))) = next else { break };
-                let dir = out_root.join(format!("{}{}", name.replace('/', "__"), if run > 0 { format!("__r{run}") } else { String::new() }));
+                let dir =
+                    out_root.join(format!("{}{}", name.replace('/', "__"), if run > 0 { format!("__r{run}") } else { String::new() }));
                 let output = tokio::process::Command::new(&exe)
                     .arg("bench-one")
                     .arg(&path)

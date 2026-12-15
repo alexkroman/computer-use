@@ -73,7 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let frame = NSRect(
       x: windowFrame.x, y: screenHeight - windowFrame.y - windowFrame.h,
       width: windowFrame.w, height: windowFrame.h)
-    window = ProbeWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window = ProbeWindow(
+      contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
     window.level = .floating
     window.isOpaque = true
     window.hasShadow = false
@@ -120,7 +121,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // Focus changes explain keys that never arrive.
-    for (name, key) in [(NSWindow.didBecomeKeyNotification, true), (NSWindow.didResignKeyNotification, false)] {
+    for (name, key) in [
+      (NSWindow.didBecomeKeyNotification, true), (NSWindow.didResignKeyNotification, false),
+    ] {
       NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { _ in
         log(["type": "focus", "key": key, "active": NSApp.isActive])
       }

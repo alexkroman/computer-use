@@ -14,15 +14,15 @@ apt-get install -y -qq --no-install-recommends \
 
 # Browser tasks need Chromium. Playwright's bundled one under /opt/pw-browsers
 # is used when present; otherwise point CUA_CHROME at any Chromium or Chrome.
-if ! ls /opt/pw-browsers/chromium-*/chrome-linux*/chrome >/dev/null 2>&1 \
-  && ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null \
-  && ! command -v google-chrome >/dev/null; then
+if ! ls /opt/pw-browsers/chromium-*/chrome-linux*/chrome >/dev/null 2>&1 &&
+  ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null &&
+  ! command -v google-chrome >/dev/null; then
   echo "No Chromium found: browser tasks will fail until one is installed (set CUA_CHROME=/path/to/chrome)." >&2
 fi
 # VS Code tasks: the editor comes from Microsoft's package server.
 if ! command -v code >/dev/null; then
-  deb=$(curl -fsS https://packages.microsoft.com/repos/code/dists/stable/main/binary-amd64/Packages.gz | gunzip \
-    | awk '/^Package: code$/{p=1} p&&/^Filename:/{print $2} /^$/{p=0}' | sort -V | tail -1)
+  deb=$(curl -fsS https://packages.microsoft.com/repos/code/dists/stable/main/binary-amd64/Packages.gz | gunzip |
+    awk '/^Package: code$/{p=1} p&&/^Filename:/{print $2} /^$/{p=0}' | sort -V | tail -1)
   curl -fsSL -o /tmp/code.deb "https://packages.microsoft.com/repos/code/$deb"
   apt-get install -y -qq /tmp/code.deb
 fi

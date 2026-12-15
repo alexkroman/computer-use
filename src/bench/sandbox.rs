@@ -148,8 +148,7 @@ impl Sandbox {
         }
 
         // A session bus, so GTK apps and the file manager behave as on a desktop.
-        if let Ok(out) = sandbox.command("dbus-daemon").args(["--session", "--fork", "--print-address=1"]).output()
-        {
+        if let Ok(out) = sandbox.command("dbus-daemon").args(["--session", "--fork", "--print-address=1"]).output() {
             let address = String::from_utf8_lossy(&out.stdout).trim().to_string();
             if !address.is_empty() {
                 sandbox.dbus_address = Some(address);
@@ -230,17 +229,9 @@ impl Sandbox {
 
     /// Runs a shell command to completion and returns its stdout.
     pub fn shell(&self, command: &str) -> Result<String> {
-        let out = self
-            .command("timeout")
-            .args(["60", "sh", "-c", command])
-            .output()
-            .with_context(|| format!("running {command:?}"))?;
+        let out = self.command("timeout").args(["60", "sh", "-c", command]).output().with_context(|| format!("running {command:?}"))?;
         if !out.status.success() {
-            bail!(
-                "{command:?} exited with {}: {}",
-                out.status,
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
+            bail!("{command:?} exited with {}: {}", out.status, String::from_utf8_lossy(&out.stderr).trim());
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
@@ -271,12 +262,7 @@ impl Sandbox {
                 match p.get(key) {
                     Some(Value::String(s)) => Ok(s.clone()),
                     // OSWorld writes commands as argv lists.
-                    Some(Value::Array(items)) => Ok(items
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(shell_quote)
-                        .collect::<Vec<_>>()
-                        .join(" ")),
+                    Some(Value::Array(items)) => Ok(items.iter().filter_map(Value::as_str).map(shell_quote).collect::<Vec<_>>().join(" ")),
                     _ => Err(anyhow!("{} step needs {key:?}", step.kind)),
                 }
             };
@@ -312,8 +298,7 @@ impl Sandbox {
                         if let Some(parent) = to.parent() {
                             std::fs::create_dir_all(parent)?;
                         }
-                        std::fs::copy(self.fixtures.join(from), &to)
-                            .with_context(|| format!("copying fixture {from}"))?;
+                        std::fs::copy(self.fixtures.join(from), &to).with_context(|| format!("copying fixture {from}"))?;
                     }
                     self.own(&self.home);
                 }

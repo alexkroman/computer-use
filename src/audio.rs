@@ -74,7 +74,7 @@ pub fn read_wav(path: &Path) -> Result<Vec<i16>> {
 /// silence for the recognizer to decide the speaker has finished.
 pub fn wav_source(path: &Path, realtime: bool) -> Result<mpsc::Receiver<Vec<i16>>> {
     let mut samples = read_wav(path)?;
-    samples.extend(std::iter::repeat(0i16).take(TARGET_RATE as usize * 2));
+    samples.extend(std::iter::repeat_n(0i16, TARGET_RATE as usize * 2));
     let (tx, rx) = mpsc::channel(64);
     tokio::spawn(async move {
         let chunk = TARGET_RATE as usize / 10;

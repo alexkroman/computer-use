@@ -15,6 +15,7 @@ Needs Xvfb, openbox, xdotool, wmctrl, ImageMagick, at-spi2-core,
 python3-pyatspi and the applications themselves (scripts/setup-linux.sh).
 Run as root it drops to `--user` for everything it starts.
 """
+
 import argparse
 import json
 import os
@@ -28,9 +29,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 FIXTURES = ROOT / "tasks" / "fixtures"
 
+
 # One entry per screenshot: the program, what to open, the keys that bring
 # up the menu or dialog to capture, and the screen it is taken on.
-K = lambda *keys: [["key", k] for k in keys]
+def K(*keys):
+    return [["key", k] for k in keys]
+
+
 SCENES = [
     # LibreOffice Calc
     ("calc-main", "soffice --norestore --calc sales.ods", [], "1920x1080"),
@@ -84,9 +89,25 @@ SCENES = [
 ]
 
 INTERACTIVE = {
-    "push button", "toggle button", "menu", "menu item", "check menu item", "radio menu item", "check box",
-    "radio button", "combo box", "page tab", "spin button", "text", "entry", "list item", "slider", "tree item",
-    "password text", "push button menu", "tool bar",
+    "push button",
+    "toggle button",
+    "menu",
+    "menu item",
+    "check menu item",
+    "radio menu item",
+    "check box",
+    "radio button",
+    "combo box",
+    "page tab",
+    "spin button",
+    "text",
+    "entry",
+    "list item",
+    "slider",
+    "tree item",
+    "password text",
+    "push button menu",
+    "tool bar",
 }
 # Content, not controls: a spreadsheet's cells would be millions of nodes.
 OPAQUE = {"table", "document spreadsheet", "document text", "document presentation", "document frame", "tree table", "canvas"}
@@ -123,10 +144,19 @@ def dump_tree(width, height):
                     enabled = states.contains(pyatspi.STATE_SENSITIVE) or states.contains(pyatspi.STATE_ENABLED)
                 except Exception:
                     description, active, modal, checked, enabled = "", False, False, False, True
-                nodes.append({
-                    "role": role, "name": node.name or "", "description": description, "box": [x, y, x + w, y + h],
-                    "chain": here[-8:], "active": active, "modal": modal, "checked": checked, "enabled": enabled,
-                })
+                nodes.append(
+                    {
+                        "role": role,
+                        "name": node.name or "",
+                        "description": description,
+                        "box": [x, y, x + w, y + h],
+                        "chain": here[-8:],
+                        "active": active,
+                        "modal": modal,
+                        "checked": checked,
+                        "enabled": enabled,
+                    }
+                )
         if role in OPAQUE or depth > 22:
             return
         try:
@@ -162,7 +192,9 @@ def inner(args):
     (home / "Documents").mkdir(parents=True)
     for fixture in FIXTURES.glob("*.od?"):
         shutil.copy(fixture, home / fixture.name)
-    (home / "notes.txt").write_text("Offsite checklist\n\n- book the venue\n- confirm catering for 24\n- send the agenda by Friday\n- arrange airport transfers\n")
+    (home / "notes.txt").write_text(
+        "Offsite checklist\n\n- book the venue\n- confirm catering for 24\n- send the agenda by Friday\n- arrange airport transfers\n"
+    )
     for extra in ("Budget.pdf", "Team photo.jpg", "Archive.zip", "todo.md", "Invoice 1042.pdf"):
         (home / extra).write_text("placeholder\n")
     office = home / ".config/libreoffice/4/user"
@@ -175,15 +207,28 @@ def inner(args):
         "</oor:items>\n"
     )
     display = f":{args.display}"
-    env = dict(os.environ, DISPLAY=display, HOME=str(home), GTK_MODULES="gail:atk-bridge", SAL_ACCESSIBILITY_ENABLED="1",
-               SAL_USE_VCLPLUGIN="gtk3", CUA_SANDBOX="grounding-capture", QT_ACCESSIBILITY="1", NO_AT_BRIDGE="0",
-               XDG_CONFIG_HOME=str(home / ".config"), XDG_CACHE_HOME=str(home / ".cache"), XDG_DATA_HOME=str(home / ".local/share"))
+    env = dict(
+        os.environ,
+        DISPLAY=display,
+        HOME=str(home),
+        GTK_MODULES="gail:atk-bridge",
+        SAL_ACCESSIBILITY_ENABLED="1",
+        SAL_USE_VCLPLUGIN="gtk3",
+        CUA_SANDBOX="grounding-capture",
+        QT_ACCESSIBILITY="1",
+        NO_AT_BRIDGE="0",
+        XDG_CONFIG_HOME=str(home / ".config"),
+        XDG_CACHE_HOME=str(home / ".cache"),
+        XDG_DATA_HOME=str(home / ".local/share"),
+    )
     os.environ.update(env)
     os.chdir(home)
     started = []
 
     def start(command_line):
-        started.append(subprocess.Popen(command_line, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True))
+        started.append(
+            subprocess.Popen(command_line, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        )
 
     start(f"exec Xvfb {display} -screen 0 {size}x24 -nolisten tcp -ac")
     deadline = time.time() + 10
@@ -244,8 +289,21 @@ def main():
     for scene in SCENES:
         if args.only and args.only not in scene[0]:
             continue
-        command = prefix + ["env", "-u", "XDG_DATA_DIRS", "dbus-run-session", "--", sys.executable, __file__,
-                            "--out", str(out), "--display", str(args.display), "--inner", json.dumps(scene)]
+        command = prefix + [
+            "env",
+            "-u",
+            "XDG_DATA_DIRS",
+            "dbus-run-session",
+            "--",
+            sys.executable,
+            __file__,
+            "--out",
+            str(out),
+            "--display",
+            str(args.display),
+            "--inner",
+            json.dumps(scene),
+        ]
         try:
             subprocess.run(command, timeout=150, stderr=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:

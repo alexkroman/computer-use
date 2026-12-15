@@ -1,0 +1,10 @@
+# Fixtures and generated files: formatting them changes what the tasks see.
+tasks/
+runs/
+target/
+evals/grounding/data/
+evals/grounding/node_modules/
+evals/grounding/package-lock.json
+evals/reference/profile.json
+*.html
+*.jsonl

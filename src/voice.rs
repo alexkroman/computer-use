@@ -132,8 +132,10 @@ pub async fn run(
         tokio::spawn(async move {
             while let Some(event) = event_rx.recv().await {
                 match event {
-                    SttEvent::Begin => eprintln!("🎙  Listening. Say a task{}; say \"stop\" to cancel one.",
-                        wake_word.as_deref().map(|w| format!(" starting with \"{w}\"")).unwrap_or_default()),
+                    SttEvent::Begin => eprintln!(
+                        "🎙  Listening. Say a task{}; say \"stop\" to cancel one.",
+                        wake_word.as_deref().map(|w| format!(" starting with \"{w}\"")).unwrap_or_default()
+                    ),
                     SttEvent::Partial(text) => {
                         // While a question waits, show what is heard unless the
                         // answer is a secret.

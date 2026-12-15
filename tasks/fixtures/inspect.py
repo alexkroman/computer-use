@@ -2,8 +2,12 @@
 """State getters for evaluators: read facts out of OpenDocument files and
 Chromium's Preferences. Each prints one short line; a missing file or
 property prints nothing, so the metric simply fails."""
-import json, os, sys, zipfile
+
+import json
+import os
+import sys
 import xml.etree.ElementTree as ET
+import zipfile
 
 NS = {
     "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
@@ -95,8 +99,9 @@ def slides(path):
 def jsonc(path):
     """Settings files may carry // comments and trailing commas."""
     import re
+
     text = open(os.path.expanduser(path)).read()
-    text = re.sub(r'("(?:[^"\\\\]|\\\\.)*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", text, flags=re.S)
+    text = re.sub(r'("(?:[^"\\\\]|\\\\.)*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", text, flags=re.DOTALL)
     return json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
 
 
@@ -152,6 +157,7 @@ def main():
         print("yes" if found else "no")
     elif cmd == "csv-norm":  # FILE: rows joined by "|", numbers normalized ("$289.00" -> 289)
         import csv
+
         out = []
         for row in csv.reader(open(os.path.expanduser(args[0]))):
             cells = []
@@ -181,7 +187,9 @@ def main():
                 value = line.strip().split("=", 1)[1]
         print(value)
     elif cmd == "image-size":  # FILE: WIDTHxHEIGHT, read by ImageMagick; XCF read from its header
-        import struct, subprocess
+        import struct
+        import subprocess
+
         path = os.path.expanduser(args[0])
         if path.endswith(".xcf"):
             head = open(path, "rb").read(22)
@@ -190,8 +198,11 @@ def main():
             print(subprocess.run(["identify", "-format", "%wx%h", path + "[0]"], capture_output=True, text=True).stdout)
     elif cmd == "pixel":  # FILE XFRACTION YFRACTION: red, blue, white, gray or other
         import subprocess
+
         fx = "%%[fx:int(255*p{w*%s,h*%s}.r)] %%[fx:int(255*p{w*%s,h*%s}.g)] %%[fx:int(255*p{w*%s,h*%s}.b)]" % ((args[1], args[2]) * 3)
-        out = subprocess.run(["convert", os.path.expanduser(args[0]) + "[0]", "-format", fx, "info:"], capture_output=True, text=True).stdout
+        out = subprocess.run(
+            ["convert", os.path.expanduser(args[0]) + "[0]", "-format", fx, "info:"], capture_output=True, text=True
+        ).stdout
         r, g, b = (int(v) for v in out.split())
         spread = max(r, g, b) - min(r, g, b)
         print("white" if min(r, g, b) > 230 else "gray" if spread < 12 else "red" if r > b + 60 else "blue" if b > r + 60 else "other")

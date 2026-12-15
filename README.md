@@ -30,11 +30,11 @@ macOS asks for three permissions for the terminal app you run this from
 (System Settings › Privacy & Security). Grant them, then **quit and reopen the
 terminal**:
 
-| Permission                       | Why                          |
-| -------------------------------- | ---------------------------- |
-| Accessibility                    | move the mouse, press keys   |
-| Screen & System Audio Recording  | take screenshots             |
-| Microphone                       | hear you                     |
+| Permission                      | Why                        |
+| ------------------------------- | -------------------------- |
+| Accessibility                   | move the mouse, press keys |
+| Screen & System Audio Recording | take screenshots           |
+| Microphone                      | hear you                   |
 
 Check everything at once:
 
@@ -203,15 +203,15 @@ easier than OSWorld's (see the numbers below).
 
 Latest results with `qwen/qwen3.8-27b` (single runs unless noted):
 
-| What | Result |
-| --- | ---: |
-| Original 96 short tasks, two passes | 188 / 192 (97.9%) |
-| 34 new single-app tasks (Impress, GIMP, VLC, VS Code) | 32 / 34 (94.1%) |
-| 27 cross-app tasks | 27 / 27 (100%) |
-| 23 long tasks | 16 done correctly (one was marked wrong by a checker, since fixed), 1 failed, 6 not scored (API credit ran out mid-run) |
-| Click accuracy, mock screens at 1080p and 720p | 94.7% |
-| Click accuracy, mock screens at 2.5K to 4K, full-size image | 86.5% |
-| Click accuracy, real windows | 83.4% (icons 69%, declining absent targets 46%) |
+| What                                                        |                                                                                                                  Result |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------: |
+| Original 96 short tasks, two passes                         |                                                                                                       188 / 192 (97.9%) |
+| 34 new single-app tasks (Impress, GIMP, VLC, VS Code)       |                                                                                                         32 / 34 (94.1%) |
+| 27 cross-app tasks                                          |                                                                                                          27 / 27 (100%) |
+| 23 long tasks                                               | 16 done correctly (one was marked wrong by a checker, since fixed), 1 failed, 6 not scored (API credit ran out mid-run) |
+| Click accuracy, mock screens at 1080p and 720p              |                                                                                                                   94.7% |
+| Click accuracy, mock screens at 2.5K to 4K, full-size image |                                                                                                                   86.5% |
+| Click accuracy, real windows                                |                                                                         83.4% (icons 69%, declining absent targets 46%) |
 
 The short tasks are close to saturated, so they catch regressions but cannot
 rank strong agents; the long tier and the click-accuracy set are where there
@@ -228,17 +228,30 @@ resampling, the evaluators and the realtime protocol. `tests/stt_stream.rs`
 runs the streaming client against a local server that speaks AssemblyAI's v3
 protocol (`src/stt_mock.rs`).
 
+## Working on it
+
+```bash
+scripts/install-hooks.sh
+```
+
+turns on the pre-commit hook: before each commit it runs `scripts/lint.sh --fix`,
+which formats and lints everything (rustfmt and clippy; ruff for Python; shfmt
+and shellcheck for shell; swift-format for the Mac probe; prettier for
+Markdown, YAML, JavaScript and CSS) and puts the formatters' changes into the
+commit. A tool that is not installed is skipped. `scripts/lint.sh` on its own
+only checks, which is what CI runs.
+
 ## Configuration
 
-| Variable               | Default                              |
-| ---------------------- | ------------------------------------ |
-| `OPENROUTER_API_KEY`   | required                             |
-| `ASSEMBLYAI_API_KEY`   | required for `voice`                 |
-| `CUA_MODEL`            | `qwen/qwen3.8-27b`                   |
-| `CUA_PROVIDERS`        | `modal,coreweave,nebius`             |
-| `CUA_IGNORE_PROVIDERS` | `cerebras`                           |
-| `CUA_REASONING`        | `none` (`low`, `medium`, `high`)     |
+| Variable               | Default                                 |
+| ---------------------- | --------------------------------------- |
+| `OPENROUTER_API_KEY`   | required                                |
+| `ASSEMBLYAI_API_KEY`   | required for `voice`                    |
+| `CUA_MODEL`            | `qwen/qwen3.8-27b`                      |
+| `CUA_PROVIDERS`        | `modal,coreweave,nebius`                |
+| `CUA_IGNORE_PROVIDERS` | `cerebras`                              |
+| `CUA_REASONING`        | `none` (`low`, `medium`, `high`)        |
 | `CUA_IMAGE_EDGE`       | `0`: screen size, between 2880 and 3840 |
-| `CUA_HISTORY_IMAGES`   | `3`                                  |
-| `CUA_STT_MODEL`        | `assemblyai-stt-3-7-realtime-agent`  |
-| `CUA_STT_URL`          | `wss://streaming.assemblyai.com/v3/ws` |
+| `CUA_HISTORY_IMAGES`   | `3`                                     |
+| `CUA_STT_MODEL`        | `assemblyai-stt-3-7-realtime-agent`     |
+| `CUA_STT_URL`          | `wss://streaming.assemblyai.com/v3/ws`  |

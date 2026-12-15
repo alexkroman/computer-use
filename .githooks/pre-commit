@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Formats and lints before every commit. Enable once per clone with
+# scripts/install-hooks.sh. Skip a single commit with `git commit --no-verify`.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR)
+[ "${#staged[@]}" -eq 0 ] && exit 0
+
+# A file staged in part would have its unstaged half swept into the commit
+# when the formatter's changes are re-staged, so leave those to their author.
+mapfile -t partial < <(git diff --name-only -- "${staged[@]}")
+if [ "${#partial[@]}" -gt 0 ]; then
+  echo "pre-commit: these files have unstaged changes too; stage or stash them first:"
+  printf '  %s\n' "${partial[@]}"
+  exit 1
+fi
+
+scripts/lint.sh --fix
+status=$?
+# Put what the formatters changed into the commit.
+git add -- "${staged[@]}"
+exit "$status"

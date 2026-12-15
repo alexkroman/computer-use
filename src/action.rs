@@ -8,21 +8,52 @@ pub type GridPoint = (f64, f64);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
-    Click { at: GridPoint, button: crate::computer::Button, count: u32, modifiers: Vec<String> },
-    MouseMove { at: GridPoint },
-    Drag { from: GridPoint, to: GridPoint },
+    Click {
+        at: GridPoint,
+        button: crate::computer::Button,
+        count: u32,
+        modifiers: Vec<String>,
+    },
+    MouseMove {
+        at: GridPoint,
+    },
+    Drag {
+        from: GridPoint,
+        to: GridPoint,
+    },
     /// `amount` is in wheel notches; positive scrolls up.
-    Scroll { at: Option<GridPoint>, amount: i32, horizontal: bool },
-    Type { text: String },
-    Key { keys: Vec<String> },
+    Scroll {
+        at: Option<GridPoint>,
+        amount: i32,
+        horizontal: bool,
+    },
+    Type {
+        text: String,
+    },
+    Key {
+        keys: Vec<String>,
+    },
     /// Hold keys down (`down`) or let them go, for shift-click and the like.
-    Hold { keys: Vec<String>, down: bool },
-    Wait { seconds: f64 },
-    Open { target: String },
+    Hold {
+        keys: Vec<String>,
+        down: bool,
+    },
+    Wait {
+        seconds: f64,
+    },
+    Open {
+        target: String,
+    },
     /// Ask the user something only they can answer; the reply comes back as a
     /// note. `secret` answers (passwords, codes) are never echoed or logged.
-    AskUser { question: String, secret: bool },
-    Terminate { success: bool, answer: Option<String> },
+    AskUser {
+        question: String,
+        secret: bool,
+    },
+    Terminate {
+        success: bool,
+        answer: Option<String>,
+    },
 }
 
 fn number(value: &Value) -> Option<f64> {
@@ -38,10 +69,7 @@ fn point(value: Option<&Value>) -> Option<GridPoint> {
         Value::Array(items) if items.len() >= 2 => Some((number(&items[0])?, number(&items[1])?)),
         // "[512, 300]" or "512, 300" as a string.
         Value::String(s) => {
-            let nums: Vec<f64> = s
-                .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
-                .filter_map(|p| p.parse().ok())
-                .collect();
+            let nums: Vec<f64> = s.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).filter_map(|p| p.parse().ok()).collect();
             (nums.len() >= 2).then(|| (nums[0], nums[1]))
         }
         _ => None,
@@ -72,8 +100,7 @@ pub fn from_args(args: &Value) -> Result<Action, String> {
         "triple_click" => click(Button::Left, 3),
         "mouse_move" | "move" | "hover" => Ok(Action::MouseMove { at: need_at()? }),
         "left_click_drag" | "drag" => {
-            let from = point(args.get("start_coordinate"))
-                .ok_or("left_click_drag needs \"start_coordinate\": [x, y]")?;
+            let from = point(args.get("start_coordinate")).ok_or("left_click_drag needs \"start_coordinate\": [x, y]")?;
             Ok(Action::Drag { from, to: need_at()? })
         }
         "scroll" | "hscroll" => {
@@ -90,9 +117,7 @@ pub fn from_args(args: &Value) -> Result<Action, String> {
         }
         "key" | "hotkey" | "press" => {
             let keys = match args.get("keys").or_else(|| args.get("key")) {
-                Some(Value::Array(items)) => {
-                    items.iter().filter_map(|k| k.as_str().map(str::to_string)).collect::<Vec<_>>()
-                }
+                Some(Value::Array(items)) => items.iter().filter_map(|k| k.as_str().map(str::to_string)).collect::<Vec<_>>(),
                 Some(Value::String(s)) => vec![s.clone()],
                 _ => Vec::new(),
             };
@@ -109,9 +134,7 @@ pub fn from_args(args: &Value) -> Result<Action, String> {
         }
         "key_down" | "key_up" => {
             let keys = match args.get("keys").or_else(|| args.get("key")) {
-                Some(Value::Array(items)) => {
-                    items.iter().filter_map(|k| k.as_str().map(str::to_string)).collect::<Vec<_>>()
-                }
+                Some(Value::Array(items)) => items.iter().filter_map(|k| k.as_str().map(str::to_string)).collect::<Vec<_>>(),
                 Some(Value::String(s)) => vec![s.clone()],
                 _ => Vec::new(),
             };
@@ -234,13 +257,7 @@ pub fn decide(completion: &Completion) -> Decision {
             }
         }
     }
-    let thought = thought
-        .replace("```json", "")
-        .replace("```", "")
-        .trim()
-        .trim_start_matches("Thought:")
-        .trim()
-        .to_string();
+    let thought = thought.replace("```json", "").replace("```", "").trim().trim_start_matches("Thought:").trim().to_string();
     // Providers that parse the call out of the reply drop the text around
     // it, so the thought also travels inside the arguments.
     let in_call = calls.first().and_then(|a| a.get("thought")).and_then(Value::as_str).unwrap_or("").trim();
@@ -254,12 +271,7 @@ pub fn decide(completion: &Completion) -> Decision {
             let more = chained.into_iter().chain(calls).map(|call| (call.clone(), from_args(&call))).collect();
             Decision { thought, action: from_args(&args), call_json: args, more }
         }
-        None => Decision {
-            thought,
-            action: Err("no <tool_call> found in the reply".into()),
-            call_json: Value::Null,
-            more: Vec::new(),
-        },
+        None => Decision { thought, action: Err("no <tool_call> found in the reply".into()), call_json: Value::Null, more: Vec::new() },
     }
 }
 

@@ -88,11 +88,8 @@ pub fn parse_key(raw: &str) -> Option<KeyTok> {
 pub fn parse_combo(keys: &[String]) -> Result<Vec<KeyTok>, String> {
     let mut out = Vec::new();
     for entry in keys {
-        let parts: Vec<&str> = if entry.chars().count() == 1 {
-            vec![entry.as_str()]
-        } else {
-            entry.split('+').filter(|p| !p.is_empty()).collect()
-        };
+        let parts: Vec<&str> =
+            if entry.chars().count() == 1 { vec![entry.as_str()] } else { entry.split('+').filter(|p| !p.is_empty()).collect() };
         if parts.is_empty() && entry.contains('+') {
             out.push(KeyTok::Char('+'));
             continue;

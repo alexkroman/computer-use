@@ -41,19 +41,11 @@ async fn streams_audio_and_reports_turns() {
 
     assert_eq!(
         events,
-        vec![
-            SttEvent::Begin,
-            SttEvent::Partial("open the".into()),
-            SttEvent::Final("Open the calculator.".into()),
-            SttEvent::Closed(None),
-        ]
+        vec![SttEvent::Begin, SttEvent::Partial("open the".into()), SttEvent::Final("Open the calculator.".into()), SttEvent::Closed(None),]
     );
     let seen = seen.lock().unwrap();
     assert_eq!(seen.authorization, "test-key", "the key goes in Authorization with no Bearer prefix");
-    assert_eq!(
-        seen.path_and_query,
-        "/v3/ws?sample_rate=16000&encoding=pcm_s16le&speech_model=assemblyai-stt-3-7-realtime-agent"
-    );
+    assert_eq!(seen.path_and_query, "/v3/ws?sample_rate=16000&encoding=pcm_s16le&speech_model=assemblyai-stt-3-7-realtime-agent");
     assert!(seen.terminated, "the client must send Terminate when the audio ends");
     // Frames are re-chunked to 100 ms (3200 bytes); only the tail may be shorter.
     let (last, full) = seen.frame_sizes.split_last().unwrap();

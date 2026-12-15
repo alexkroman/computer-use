@@ -70,11 +70,7 @@ pub struct TaskResult {
 pub fn load_task(path: &Path) -> Result<Task> {
     let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let mut task: Task = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
-    task.domain = path
-        .parent()
-        .and_then(Path::file_name)
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "misc".into());
+    task.domain = path.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "misc".into());
     Ok(task)
 }
 
@@ -163,10 +159,7 @@ pub async fn run_one(llm: &Llm, task: &Task, options: &OneOptions) -> TaskResult
         }
         Err(e) => result.detail = format!("evaluator error: {e:#}"),
     }
-    let _ = std::fs::write(
-        options.out_dir.join("result.json"),
-        serde_json::to_string_pretty(&result).unwrap_or_default(),
-    );
+    let _ = std::fs::write(options.out_dir.join("result.json"), serde_json::to_string_pretty(&result).unwrap_or_default());
     result
 }
 

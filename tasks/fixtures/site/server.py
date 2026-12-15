@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Local site for browser tasks: static pages, a form endpoint that records
 what was submitted, and a file download."""
-import json, os, sys, urllib.parse
+
+import json
+import os
+import sys
+import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,7 +45,9 @@ class Handler(SimpleHTTPRequestHandler):
         # Every submission, in order, for tasks that submit more than once.
         with open(os.path.join(HOME, "submissions.jsonl"), "a") as out:
             out.write(json.dumps(record, sort_keys=True) + "\n")
-        body = b"<html><body style='font-family:sans-serif;margin:40px'><h1>Thank you</h1><p>Your submission was received.</p></body></html>"
+        body = (
+            b"<html><body style='font-family:sans-serif;margin:40px'><h1>Thank you</h1><p>Your submission was received.</p></body></html>"
+        )
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))

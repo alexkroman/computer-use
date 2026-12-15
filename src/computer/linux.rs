@@ -27,11 +27,8 @@ impl X11Computer {
     }
 
     fn xdotool(&self, args: &[&str]) -> Result<String> {
-        let out = Command::new("xdotool")
-            .args(args)
-            .env("DISPLAY", &self.display)
-            .output()
-            .context("running xdotool (is it installed?)")?;
+        let out =
+            Command::new("xdotool").args(args).env("DISPLAY", &self.display).output().context("running xdotool (is it installed?)")?;
         if !out.status.success() {
             // Never echo what was typed: it may be a password.
             let shown: Vec<&str> = if args.first() == Some(&"type") { vec!["type", "(text hidden)"] } else { args.to_vec() };
@@ -141,11 +138,7 @@ impl Computer for X11Computer {
 
     fn open(&mut self, target: &str) -> Result<()> {
         let looks_like_path = target.contains('/') || target.contains("://");
-        let command = if looks_like_path {
-            format!("xdg-open {}", shell_quote(target))
-        } else {
-            target.to_ascii_lowercase()
-        };
+        let command = if looks_like_path { format!("xdg-open {}", shell_quote(target)) } else { target.to_ascii_lowercase() };
         let mut argv: Vec<&str> = self.prefix.iter().map(String::as_str).collect();
         argv.extend(["setsid", "sh", "-c", &command]);
         let home = self.env.iter().find(|(k, _)| k == "HOME").map(|(_, v)| v.clone());
@@ -167,9 +160,7 @@ impl Computer for X11Computer {
 
     fn cursor(&mut self) -> Option<(i32, i32)> {
         let out = self.xdotool(&["getmouselocation", "--shell"]).ok()?;
-        let field = |name: &str| {
-            out.lines().find_map(|l| l.strip_prefix(name)).and_then(|v| v.trim().parse::<i32>().ok())
-        };
+        let field = |name: &str| out.lines().find_map(|l| l.strip_prefix(name)).and_then(|v| v.trim().parse::<i32>().ok());
         Some((field("X=")?, field("Y=")?))
     }
 }

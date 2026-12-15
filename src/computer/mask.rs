@@ -136,11 +136,8 @@ mod tests {
     #[test]
     fn windows_in_front_stay_visible() {
         // A window over the console's right half; one behind it does not matter.
-        let windows = [
-            win(9, 0, rect(60.0, 0.0, 100.0, 100.0)),
-            win(7, 0, rect(10.0, 10.0, 100.0, 50.0)),
-            win(8, 0, rect(0.0, 0.0, 500.0, 500.0)),
-        ];
+        let windows =
+            [win(9, 0, rect(60.0, 0.0, 100.0, 100.0)), win(7, 0, rect(10.0, 10.0, 100.0, 50.0)), win(8, 0, rect(0.0, 0.0, 500.0, 500.0))];
         let visible = own_visible_areas(&windows, &[7]);
         assert_eq!(area(&visible), 50.0 * 50.0);
         assert!(visible.iter().all(|r| r.right() <= 60.0));

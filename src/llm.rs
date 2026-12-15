@@ -38,8 +38,7 @@ impl LlmConfig {
                 .collect()
         };
         Self {
-            base_url: std::env::var("OPENROUTER_BASE_URL")
-                .unwrap_or_else(|_| "https://openrouter.ai/api/v1".to_string()),
+            base_url: std::env::var("OPENROUTER_BASE_URL").unwrap_or_else(|_| "https://openrouter.ai/api/v1".to_string()),
             // A sandbox proxy may inject the real key; any placeholder works there.
             api_key: std::env::var("OPENROUTER_API_KEY").unwrap_or_else(|_| "proxy-injected".to_string()),
             model: std::env::var("CUA_MODEL").unwrap_or_else(|_| Self::DEFAULT_MODEL.to_string()),
