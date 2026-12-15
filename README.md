@@ -58,8 +58,10 @@ that says call the dentist"). It starts when you stop speaking.
 - `--speak` says the outcome aloud.
 - **When it needs you** (a password, a code, which of two contacts) it asks
   aloud and takes your next sentence as the answer. In `cua run` it asks on
-  the terminal; passwords and codes are not shown as you type, and are never
-  written to the run log.
+  the terminal; passwords and codes are not shown as you type. The model never
+  sees them either: it types a placeholder (`{{secret_1}}`) that becomes the
+  real answer only as it is typed, so they stay out of the model provider,
+  the terminal and the run log.
 - `--out runs/NAME` keeps every screenshot, a copy with each click marked and
   numbered (`step_NN_actions.png`), and the full trajectory.
 - No microphone handy? `./target/release/cua run "open the calculator and compute 17 times 23"`.

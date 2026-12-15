@@ -91,6 +91,27 @@ impl AskUser for NoOne {
     }
 }
 
+/// The placeholder the model types for the `n`th secret answer (from 1).
+fn secret_token(n: usize) -> String {
+    format!("{{{{secret_{n}}}}}")
+}
+
+/// `action` with secret placeholders replaced by the real answers, for
+/// execution only: the model, the terminal and the trajectory only ever see
+/// the placeholder.
+fn with_secrets(action: &Action, secrets: &[String]) -> Action {
+    match action {
+        Action::Type { text } if text.contains("{{secret_") => {
+            let mut text = text.clone();
+            for (i, secret) in secrets.iter().enumerate() {
+                text = text.replace(&secret_token(i + 1), secret);
+            }
+            Action::Type { text }
+        }
+        other => other.clone(),
+    }
+}
+
 /// Questions a task may ask before it counts as needing the user outright.
 const MAX_QUESTIONS: usize = 3;
 
@@ -424,6 +445,7 @@ pub async fn run_task(
     let mut previous_actions: Vec<Action> = Vec::new();
     let mut previous_told: Option<String> = None;
     let mut questions = 0usize;
+    let mut secrets: Vec<String> = Vec::new();
     let mut repeats = 0usize;
     let mut recent: Vec<String> = Vec::new();
     let mut held: Vec<String> = Vec::new();
@@ -608,17 +630,29 @@ pub async fn run_task(
                     log.push(entry);
                     break 'steps Outcome::NeedsUser { question: question.clone() };
                 };
-                // The model needs a secret answer to type it, but the
-                // terminal and the saved trajectory never see it.
-                if config.verbose {
-                    eprintln!("💬 {}", if *secret { "(answer hidden)" } else { answer.as_str() });
+                if *secret {
+                    // The model never receives a secret: it types a
+                    // placeholder, which becomes the answer only as it is
+                    // typed. So the secret stays out of the model provider,
+                    // the terminal and the trajectory.
+                    secrets.push(answer);
+                    let token = secret_token(secrets.len());
+                    if config.verbose {
+                        eprintln!("💬 (answer hidden; the model types it as {token})");
+                    }
+                    entry["answer"] = json!("<redacted>");
+                    answered = Some(format!(" You asked the user {question:?}. The answer is secret and hidden from you: to enter it, use the type action with the text {token} exactly, and it is replaced by the real answer as it is typed."));
+                } else {
+                    if config.verbose {
+                        eprintln!("💬 {answer}");
+                    }
+                    entry["answer"] = json!(answer);
+                    answered = Some(format!(" You asked the user {question:?} and they answered: {answer:?}"));
                 }
-                entry["answer"] = json!(if *secret { "<redacted>" } else { answer.as_str() });
-                answered = Some(format!(" You asked the user {question:?} and they answered: {answer:?}"));
                 ran.push(action.clone());
                 break;
             }
-            let result = execute(computer, action);
+            let result = execute(computer, &with_secrets(action, &secrets));
             ran.push(action.clone());
             // A key the model holds stays down for one action only: a forgotten
             // shift turns every later click and keystroke into something else.
@@ -782,6 +816,18 @@ mod tests {
         assert!(has_image(&messages[3]));
         assert!(has_image(&messages[5]));
         assert!(messages[1]["content"][0]["text"].as_str().unwrap().starts_with("Task: do it"));
+    }
+
+    #[test]
+    fn secrets_are_filled_in_only_for_typing() {
+        let secrets = vec!["hunter2".to_string(), "4821".to_string()];
+        let typed = with_secrets(&Action::Type { text: "{{secret_1}}\n".into() }, &secrets);
+        assert_eq!(typed, Action::Type { text: "hunter2\n".into() });
+        let code = with_secrets(&Action::Type { text: "code {{secret_2}}".into() }, &secrets);
+        assert_eq!(code, Action::Type { text: "code 4821".into() });
+        let plain = Action::Type { text: "hello".into() };
+        assert_eq!(with_secrets(&plain, &secrets), plain);
+        assert_eq!(describe(&Action::Type { text: "{{secret_1}}".into() }), "type \"{{secret_1}}\"", "logs keep the placeholder");
     }
 
     #[test]
