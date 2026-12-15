@@ -2,7 +2,7 @@
 //! screenshots. The terminal running this needs Accessibility and Screen
 //! Recording permission (System Settings › Privacy & Security).
 
-use super::{Button, Computer};
+use super::{mask, Button, Computer};
 use crate::keys::KeyTok;
 use anyhow::{anyhow, bail, Context, Result};
 use enigo::{Axis, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
@@ -13,6 +13,9 @@ use std::time::Duration;
 pub struct MacComputer {
     enigo: Enigo,
     shot_path: std::path::PathBuf,
+    /// This process and its ancestors: whichever of them owns a window (the
+    /// terminal app) has that window greyed out of screenshots.
+    own_pids: Vec<i64>,
 }
 
 impl MacComputer {
@@ -21,8 +24,63 @@ impl MacComputer {
             anyhow!("cannot create input events ({e}). Grant this terminal Accessibility permission in System Settings › Privacy & Security › Accessibility, then restart it.")
         })?;
         let shot_path = std::env::temp_dir().join(format!("cua-shot-{}.png", std::process::id()));
-        Ok(Self { enigo, shot_path })
+        // CUA_SHOW_OWN_WINDOW=1 leaves the console visible, for debugging.
+        let own_pids = if std::env::var("CUA_SHOW_OWN_WINDOW").is_ok_and(|v| v == "1") { Vec::new() } else { own_processes() };
+        Ok(Self { enigo, shot_path, own_pids })
     }
+}
+
+/// This process and the chain of processes that started it, up to launchd.
+fn own_processes() -> Vec<i64> {
+    let me = std::process::id() as i64;
+    let Ok(out) = Command::new("ps").args(["-A", "-o", "pid=,ppid="]).output() else {
+        return vec![me];
+    };
+    let parents: Vec<(i64, i64)> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace().map(|f| f.parse::<i64>());
+            Some((fields.next()?.ok()?, fields.next()?.ok()?))
+        })
+        .collect();
+    mask::ancestry(me, &parents)
+}
+
+/// The window server's on-screen windows, front to back.
+fn on_screen_windows() -> Vec<mask::Window> {
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
+    use core_graphics::window::{copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly};
+
+    let Some(list) = copy_window_info(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID) else {
+        return Vec::new();
+    };
+    let number = |dict: &CFDictionary<CFString, CFType>, key: &'static str| -> Option<f64> {
+        dict.find(CFString::from_static_string(key))?.downcast::<CFNumber>()?.to_f64()
+    };
+    list.iter()
+        .filter_map(|item| {
+            // SAFETY: CGWindowListCopyWindowInfo returns an array of dictionaries
+            // keyed by strings; the array keeps each one alive while we read it.
+            let dict: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(*item as CFDictionaryRef) };
+            let bounds = dict.find(CFString::from_static_string("kCGWindowBounds"))?.downcast::<CFDictionary>()?;
+            // SAFETY: the bounds dictionary also has string keys and number values.
+            let bounds: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(bounds.as_concrete_TypeRef()) };
+            Some(mask::Window {
+                pid: number(&dict, "kCGWindowOwnerPID")? as i64,
+                layer: number(&dict, "kCGWindowLayer")? as i64,
+                alpha: number(&dict, "kCGWindowAlpha").unwrap_or(1.0),
+                bounds: mask::Rect {
+                    x: number(&bounds, "X")?,
+                    y: number(&bounds, "Y")?,
+                    w: number(&bounds, "Width")?,
+                    h: number(&bounds, "Height")?,
+                },
+            })
+        })
+        .collect()
 }
 
 /// Whether macOS lets this process record the screen. Without it
@@ -113,7 +171,16 @@ impl Computer for MacComputer {
         if !status.success() || !self.shot_path.exists() {
             bail!("screencapture failed. Grant this terminal Screen Recording permission in System Settings › Privacy & Security › Screen & System Audio Recording, then restart it.");
         }
-        Ok(image::open(&self.shot_path)?.to_rgb8())
+        let mut shot = image::open(&self.shot_path)?.to_rgb8();
+        if !self.own_pids.is_empty() {
+            let areas = mask::own_visible_areas(&on_screen_windows(), &self.own_pids);
+            if !areas.is_empty() {
+                let points_wide = self.size()?.0.max(1) as f64;
+                let scale = shot.width() as f64 / points_wide;
+                mask::paint(&mut shot, &areas, scale);
+            }
+        }
+        Ok(shot)
     }
 
     fn mouse_move(&mut self, x: i32, y: i32) -> Result<()> {
@@ -136,6 +203,9 @@ impl Computer for MacComputer {
         self.mouse_move(from.0, from.1)?;
         std::thread::sleep(Duration::from_millis(60));
         self.enigo.button(enigo::Button::Left, Direction::Press).map_err(input_err)?;
+        // Many Mac apps (Finder, sliders, text selection) only begin a drag if
+        // the press is held a moment before the pointer moves.
+        std::thread::sleep(Duration::from_millis(80));
         let steps = 16;
         for i in 1..=steps {
             let x = from.0 + (to.0 - from.0) * i / steps;

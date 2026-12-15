@@ -1,14 +1,15 @@
 //! Voice control: every finished spoken turn becomes a task for the agent.
 //! While a task runs, the microphone stays open so "stop" can cancel it.
 
-use crate::agent::{run_task, AgentConfig, Outcome};
+use crate::agent::{run_task, AgentConfig, Answer, AskUser, Outcome};
 use crate::computer::Computer;
 use crate::llm::Llm;
 use crate::stt::{self, SttConfig, SttEvent};
 use anyhow::Result;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use tokio::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::{mpsc, oneshot};
 
 pub struct VoiceOptions {
     /// When set, only turns that start with this word are commands.
@@ -57,6 +58,49 @@ pub fn command_from(text: &str, wake_word: Option<&str>) -> Option<String> {
     (!normalize(&rest).is_empty()).then_some(rest)
 }
 
+/// Whether a transcript is the agent's own spoken question picked up by the
+/// microphone, rather than the user's answer. Answers often repeat a choice
+/// the question offered ("Sarah Chen"), so a fragment only counts as echo
+/// when it is a good part of the question.
+pub fn is_echo(question: &str, heard: &str) -> bool {
+    let (question, heard) = (normalize(question), normalize(heard));
+    let words = |s: &str| s.split(' ').filter(|w| !w.is_empty()).count();
+    if heard.is_empty() {
+        return false;
+    }
+    heard.contains(&question) || (question.contains(&heard) && words(&heard) >= 3.max(words(&question) / 2))
+}
+
+/// A question waiting for its spoken answer.
+/// The flag marks a secret answer, which is kept off the screen.
+type Pending = Arc<Mutex<Option<(String, bool, oneshot::Sender<String>)>>>;
+
+/// Asks aloud and takes the next spoken turn as the answer.
+struct VoiceAsker {
+    pending: Pending,
+}
+
+impl AskUser for VoiceAsker {
+    fn ask(&mut self, question: &str, secret: bool) -> Answer {
+        let (pending, question) = (self.pending.clone(), question.to_string());
+        Box::pin(async move {
+            // Always aloud, whatever --speak says: the user may not be looking
+            // at the terminal. Only listen once the question has been said, or
+            // the microphone hears it and answers for them.
+            if cfg!(target_os = "macos") {
+                let spoken = question.clone();
+                let _ = tokio::task::spawn_blocking(move || std::process::Command::new("say").arg(spoken).status()).await;
+            }
+            eprintln!("🎙  Waiting for your answer (say \"stop\" to cancel).");
+            let (tx, rx) = oneshot::channel();
+            *pending.lock().expect("pending lock") = Some((question, secret, tx));
+            let answer = tokio::time::timeout(Duration::from_secs(90), rx).await.ok().and_then(Result::ok);
+            pending.lock().expect("pending lock").take();
+            answer
+        })
+    }
+}
+
 fn speak(enabled: bool, text: &str) {
     if enabled && cfg!(target_os = "macos") {
         let _ = std::process::Command::new("say").arg(text).spawn();
@@ -77,12 +121,13 @@ pub async fn run(
     let (command_tx, mut command_rx) = mpsc::channel::<String>(8);
     let busy = Arc::new(AtomicBool::new(false));
     let cancel = Arc::new(AtomicBool::new(false));
+    let pending: Pending = Arc::new(Mutex::new(None));
 
     let stt_task = tokio::spawn(stt::stream(stt_config, audio, event_tx));
 
     // Routes transcripts: a command when idle, "stop" when busy.
     let router = {
-        let (busy, cancel) = (busy.clone(), cancel.clone());
+        let (busy, cancel, pending) = (busy.clone(), cancel.clone(), pending.clone());
         let wake_word = options.wake_word.clone();
         tokio::spawn(async move {
             while let Some(event) = event_rx.recv().await {
@@ -90,15 +135,28 @@ pub async fn run(
                     SttEvent::Begin => eprintln!("🎙  Listening. Say a task{}; say \"stop\" to cancel one.",
                         wake_word.as_deref().map(|w| format!(" starting with \"{w}\"")).unwrap_or_default()),
                     SttEvent::Partial(text) => {
-                        if !busy.load(Ordering::Relaxed) {
+                        // While a question waits, show what is heard unless the
+                        // answer is a secret.
+                        let answering = matches!(&*pending.lock().expect("pending lock"), Some((_, false, _)));
+                        if !busy.load(Ordering::Relaxed) || answering {
                             eprint!("\r\x1b[2K… {text}");
                         }
                     }
                     SttEvent::Final(text) => {
                         if busy.load(Ordering::Relaxed) {
+                            let mut waiting = pending.lock().expect("pending lock");
                             if is_stop(&text) {
-                                eprintln!("⏹  Heard \"{text}\": stopping.");
+                                eprintln!("\r\x1b[2K⏹  Heard \"{text}\": stopping.");
                                 cancel.store(true, Ordering::Relaxed);
+                                // Dropping the sender wakes a pending question.
+                                waiting.take();
+                            } else if let Some((question, secret, tx)) = waiting.take() {
+                                if is_echo(&question, &text) {
+                                    *waiting = Some((question, secret, tx));
+                                } else {
+                                    eprint!("\r\x1b[2K");
+                                    let _ = tx.send(text);
+                                }
                             }
                             continue;
                         }
@@ -130,11 +188,13 @@ pub async fn run(
     while let Some(command) = command_rx.recv().await {
         eprintln!("🗣  \"{command}\"");
         cancel.store(false, Ordering::Relaxed);
-        let result = run_task(llm, computer, &command, agent_config, &cancel).await;
+        let mut asker = VoiceAsker { pending: pending.clone() };
+        let result = run_task(llm, computer, &command, agent_config, &cancel, &mut asker).await;
         let summary = match &result.outcome {
             Outcome::Done { answer: Some(answer) } => format!("Done. {answer}"),
             Outcome::Done { answer: None } => "Done.".to_string(),
             Outcome::Infeasible => "I could not do that.".to_string(),
+            Outcome::NeedsUser { question } => format!("I stopped: I needed an answer to \"{question}\"."),
             Outcome::MaxSteps => "I ran out of steps.".to_string(),
             Outcome::Cancelled => "Stopped.".to_string(),
             Outcome::Error(e) => format!("Something went wrong: {e}"),
@@ -155,6 +215,15 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_agents_own_question_is_not_an_answer() {
+        let q = "Which Sarah should I message, Sarah Chen or Sarah Patel?";
+        assert!(is_echo(q, "which Sarah should I message"));
+        assert!(is_echo(q, "Which Sarah should I message, Sarah Chen or Sarah Patel?"));
+        assert!(!is_echo(q, "Sarah Chen."));
+        assert!(!is_echo(q, ""));
+    }
 
     #[test]
     fn stop_words() {

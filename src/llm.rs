@@ -136,7 +136,14 @@ impl Llm {
                 Ok(c) if c.content.trim().is_empty() && c.tool_calls.is_empty() => {
                     last = anyhow!("empty reply from {}", c.provider);
                 }
-                Ok(c) => return Ok(c),
+                Ok(c) => {
+                    // CUA_DEBUG_REPLY=1 prints each raw reply, for prompt work.
+                    if std::env::var("CUA_DEBUG_REPLY").is_ok_and(|v| v == "1") {
+                        let finish = value.pointer("/choices/0/finish_reason").cloned().unwrap_or_default();
+                        eprintln!("--- reply from {} (finish {finish}) ---\n{}\n---", c.provider, c.content);
+                    }
+                    return Ok(c);
+                }
                 Err(e) => last = e,
             }
         }

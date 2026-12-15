@@ -19,6 +19,9 @@ pub enum Action {
     Hold { keys: Vec<String>, down: bool },
     Wait { seconds: f64 },
     Open { target: String },
+    /// Ask the user something only they can answer; the reply comes back as a
+    /// note. `secret` answers (passwords, codes) are never echoed or logged.
+    AskUser { question: String, secret: bool },
     Terminate { success: bool, answer: Option<String> },
 }
 
@@ -119,6 +122,11 @@ pub fn from_args(args: &Value) -> Result<Action, String> {
             let target = text(args, &["app", "name", "target", "text"]).ok_or("open_app needs \"app\"")?;
             Ok(Action::Open { target })
         }
+        "ask_user" | "call_user" | "ask" => {
+            let question = text(args, &["question", "text"]).filter(|q| !q.trim().is_empty()).ok_or("ask_user needs \"question\"")?;
+            let secret = args.get("secret").is_some_and(|v| v.as_bool() == Some(true) || v.as_str() == Some("true"));
+            Ok(Action::AskUser { question, secret })
+        }
         "terminate" | "done" | "answer" => {
             let status = text(args, &["status"]).unwrap_or_else(|| "success".into());
             let success = !matches!(status.to_ascii_lowercase().as_str(), "failure" | "fail" | "failed" | "infeasible");
@@ -167,46 +175,56 @@ fn unclosed_object(text: &str, start: usize) -> Option<Value> {
     (1..=3).find_map(|missing| serde_json::from_str::<Value>(&format!("{body}{}", "}".repeat(missing))).ok())
 }
 
-/// What a reply asked for: the model's stated reasoning and one action.
+/// What a reply asked for: the model's stated reasoning and its actions.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decision {
     pub thought: String,
+    /// The first action.
     pub action: Result<Action, String>,
     /// The call as it is replayed to the model in later turns.
     pub call_json: Value,
+    /// Further actions in the same reply, in order, each with its call.
+    pub more: Vec<(Value, Result<Action, String>)>,
+}
+
+/// The `computer_use` arguments in the JSON object starting at `start`.
+fn call_args(content: &str, start: usize) -> Option<Value> {
+    let value = json_object_at(content, start)
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .or_else(|| unclosed_object(content, start))?;
+    let candidate = value.get("arguments").cloned().unwrap_or(value);
+    let candidate = match candidate {
+        Value::String(s) => serde_json::from_str(&s).unwrap_or(Value::Null),
+        v => v,
+    };
+    candidate.get("action").is_some().then_some(candidate)
 }
 
 /// Reads the decision out of a reply. Providers differ: some parse
 /// `<tool_call>` into `tool_calls`, others leave it in the text.
 pub fn decide(completion: &Completion) -> Decision {
     let mut thought = completion.content.clone();
-    let mut args: Option<Value> = completion.tool_calls.first().map(|(_, a)| a.clone());
-    if args.is_none() {
+    let mut calls: Vec<Value> = completion.tool_calls.iter().map(|(_, a)| a.clone()).collect();
+    if calls.is_empty() {
         let content = &completion.content;
-        let search_from = content.find("<tool_call>").map(|i| i + "<tool_call>".len());
-        let starts: Vec<usize> = match search_from {
-            Some(from) => content[from..].find('{').map(|i| from + i).into_iter().collect(),
+        let tags: Vec<usize> = content.match_indices("<tool_call>").map(|(i, _)| i).collect();
+        if tags.is_empty() {
             // No tag: take the last object that parses and names an action.
-            None => content.match_indices('{').map(|(i, _)| i).collect(),
-        };
-        for start in starts {
-            let Some(value) = json_object_at(content, start)
-                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-                .or_else(|| unclosed_object(content, start))
-            else {
-                continue;
-            };
-            let candidate = value.get("arguments").cloned().unwrap_or(value);
-            let candidate = match candidate {
-                Value::String(s) => serde_json::from_str(&s).unwrap_or(Value::Null),
-                v => v,
-            };
-            if candidate.get("action").is_some() {
-                thought = content[..content.find("<tool_call>").unwrap_or(start)].to_string();
-                args = Some(candidate);
-                if search_from.is_some() {
-                    break;
+            for (start, _) in content.match_indices('{') {
+                if let Some(call) = call_args(content, start) {
+                    thought = content[..start].to_string();
+                    calls = vec![call];
                 }
+            }
+        } else {
+            for &tag in &tags {
+                let from = tag + "<tool_call>".len();
+                if let Some(call) = content[from..].find('{').and_then(|i| call_args(content, from + i)) {
+                    calls.push(call);
+                }
+            }
+            if !calls.is_empty() {
+                thought = content[..tags[0]].to_string();
             }
         }
     }
@@ -219,15 +237,22 @@ pub fn decide(completion: &Completion) -> Decision {
         .to_string();
     // Providers that parse the call out of the reply drop the text around
     // it, so the thought also travels inside the arguments.
-    let in_call = args.as_ref().and_then(|a| a.get("thought")).and_then(Value::as_str).unwrap_or("").trim();
+    let in_call = calls.first().and_then(|a| a.get("thought")).and_then(Value::as_str).unwrap_or("").trim();
     let thought = if thought.is_empty() { in_call.to_string() } else { thought };
     let thought = if thought.is_empty() { completion.reasoning.trim().to_string() } else { thought };
-    match args {
-        Some(args) => Decision { thought, action: from_args(&args), call_json: args },
+    let mut calls = calls.into_iter();
+    match calls.next() {
+        Some(args) => {
+            // Actions chained inside the call's `next`, then any further calls.
+            let chained: Vec<Value> = args.get("next").and_then(Value::as_array).cloned().unwrap_or_default();
+            let more = chained.into_iter().chain(calls).map(|call| (call.clone(), from_args(&call))).collect();
+            Decision { thought, action: from_args(&args), call_json: args, more }
+        }
         None => Decision {
             thought,
             action: Err("no <tool_call> found in the reply".into()),
             call_json: Value::Null,
+            more: Vec::new(),
         },
     }
 }
@@ -307,6 +332,45 @@ mod tests {
         assert!(from_args(&json!({"action": "left_click"})).unwrap_err().contains("coordinate"));
         assert!(decide(&reply("I will click the button.")).action.is_err());
         assert!(from_args(&json!({"action": "teleport"})).unwrap_err().contains("unknown action"));
+    }
+
+    #[test]
+    fn several_calls_in_one_reply_are_all_read() {
+        let call = |args: &str| format!("<tool_call>\n{{\"name\": \"computer_use\", \"arguments\": {args}}}\n</tool_call>");
+        let d = decide(&reply(&format!(
+            "Thought: click 1 then 7.\n{}\n{}\n{}",
+            call(r#"{"action": "left_click", "coordinate": [385, 414]}"#),
+            call(r#"{"action": "left_click", "coordinate": [385, 312]}"#),
+            call(r#"{"action": "teleport"}"#),
+        )));
+        assert_eq!(d.thought, "click 1 then 7.");
+        assert!(matches!(d.action, Ok(Action::Click { at: (385.0, 414.0), .. })));
+        assert_eq!(d.more.len(), 2);
+        assert!(matches!(d.more[0].1, Ok(Action::Click { at: (385.0, 312.0), .. })));
+        assert!(d.more[1].1.is_err());
+    }
+
+    #[test]
+    fn actions_chained_in_next_follow_the_first() {
+        let d = decide(&reply(
+            r#"Thought: 1 then 7.
+<tool_call>
+{"name": "computer_use", "arguments": {"action": "left_click", "coordinate": [385, 414], "next": [{"action": "left_click", "coordinate": [385, 312]}, {"action": "type", "text": "x"}]}}
+</tool_call>"#,
+        ));
+        assert!(matches!(d.action, Ok(Action::Click { at: (385.0, 414.0), .. })));
+        assert_eq!(d.more.len(), 2);
+        assert!(matches!(d.more[0].1, Ok(Action::Click { at: (385.0, 312.0), .. })));
+        assert_eq!(d.more[1].1, Ok(Action::Type { text: "x".into() }));
+    }
+
+    #[test]
+    fn ask_user_needs_a_question() {
+        let a = from_args(&json!({"action": "ask_user", "question": "Which account?"}));
+        assert_eq!(a, Ok(Action::AskUser { question: "Which account?".into(), secret: false }));
+        let code = from_args(&json!({"action": "ask_user", "question": "What is the code?", "secret": true}));
+        assert_eq!(code, Ok(Action::AskUser { question: "What is the code?".into(), secret: true }));
+        assert!(from_args(&json!({"action": "ask_user"})).is_err());
     }
 
     #[test]
