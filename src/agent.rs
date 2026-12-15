@@ -136,13 +136,15 @@ For each function call, return a json object with function name and arguments wi
     )
 }
 
-/// Long edge of the image the model is sent. `0` means automatic: small
-/// screens are enlarged to 1920 and large ones go at their own size up to
-/// 3840. Halving a 4K screen to 1920 cost 12 points of click accuracy on
-/// small targets (74% -> 87% on the high-resolution set at full size).
+/// Long edge of the image the model is sent. `0` means automatic: at least
+/// 2880 and at most 3840, so small screens are enlarged and large ones go at
+/// their own size. Measured on this repo's click sets: a 1080p window sent at
+/// 1920 scored 83% (icons 69%), at 2880 86% (icons 80%); the model answers
+/// at about the centre of an image patch, and a 33 px toolbar icon is one
+/// patch at 1920. A 4K screen halved to 1920 scored 74%, at full size 87%.
 fn model_edge(native: u32, requested: u32) -> u32 {
     if requested == 0 {
-        native.clamp(1920, 3840)
+        native.clamp(2880, 3840)
     } else {
         requested
     }
@@ -556,8 +558,9 @@ mod tests {
 
     #[test]
     fn automatic_image_size_keeps_large_screens_sharp() {
-        assert_eq!(model_edge(1280, 0), 1920);
-        assert_eq!(model_edge(2560, 0), 2560);
+        assert_eq!(model_edge(1280, 0), 2880);
+        assert_eq!(model_edge(2560, 0), 2880);
+        assert_eq!(model_edge(3024, 0), 3024);
         assert_eq!(model_edge(3840, 0), 3840);
         assert_eq!(model_edge(5120, 0), 3840);
         assert_eq!(model_edge(3840, 1920), 1920);

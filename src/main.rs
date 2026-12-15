@@ -243,6 +243,22 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+/// Moves the pointer a little and back, to prove input events are accepted.
+fn pointer_round_trip(computer: &mut dyn cua::computer::Computer) -> Result<String> {
+    let start = computer.cursor().context("could not read the pointer position")?;
+    let (width, height) = computer.size()?;
+    let target = ((start.0 + 40).min(width as i32 - 2).max(1), (start.1 + 40).min(height as i32 - 2).max(1));
+    let target = if target == start { (start.0 - 40, start.1 - 40) } else { target };
+    computer.mouse_move(target.0, target.1)?;
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let moved = computer.cursor().context("could not read the pointer position")?;
+    computer.mouse_move(start.0, start.1)?;
+    if (moved.0 - target.0).abs() > 2 || (moved.1 - target.1).abs() > 2 {
+        anyhow::bail!("asked the pointer to go to {target:?} but it is at {moved:?}: input events are not getting through");
+    }
+    Ok(format!("moved to {target:?} and back to {start:?}"))
+}
+
 async fn doctor(cli: &Cli) -> Result<()> {
     let mut ok = true;
     let mut check = |name: &str, result: Result<String>| match result {
@@ -257,10 +273,16 @@ async fn doctor(cli: &Cli) -> Result<()> {
         Ok(mut computer) => {
             check("screen size", computer.size().map(|(w, h)| format!("{w}x{h} points")));
             check("screenshot", computer.screenshot().map(|s| format!("{}x{} pixels", s.width(), s.height())));
+            #[cfg(target_os = "macos")]
             check(
-                "mouse position",
-                computer.cursor().map(|(x, y)| format!("({x}, {y})")).context("could not read the pointer position"),
+                "screen recording permission",
+                if cua::computer::macos::screen_recording_allowed() || cua::computer::macos::request_screen_recording() {
+                    Ok("granted".into())
+                } else {
+                    Err(anyhow::anyhow!("not granted, so screenshots show only the wallpaper. Allow this terminal in System Settings › Privacy & Security › Screen & System Audio Recording, then restart it."))
+                },
             );
+            check("pointer control", pointer_round_trip(computer.as_mut()));
         }
         Err(e) => check("input control", Err(e)),
     }

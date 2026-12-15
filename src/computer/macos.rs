@@ -25,6 +25,18 @@ impl MacComputer {
     }
 }
 
+/// Whether macOS lets this process record the screen. Without it
+/// `screencapture` still succeeds but shows only the wallpaper and menu bar.
+pub fn screen_recording_allowed() -> bool {
+    core_graphics::access::ScreenCaptureAccess.preflight()
+}
+
+/// Asks macOS for Screen Recording permission; shows the system prompt the
+/// first time. Returns whether it is granted now.
+pub fn request_screen_recording() -> bool {
+    core_graphics::access::ScreenCaptureAccess.request()
+}
+
 impl Drop for MacComputer {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.shot_path);

@@ -98,7 +98,16 @@ pub fn parse_combo(keys: &[String]) -> Result<Vec<KeyTok>, String> {
             continue;
         }
         for part in parts {
-            out.push(parse_key(part).ok_or_else(|| format!("unknown key {part:?}"))?);
+            match parse_key(part) {
+                Some(key) => out.push(key),
+                // "ctrl c": some models separate keys with spaces. Tried
+                // second, so "page down" stays one key.
+                None => {
+                    for word in part.split_whitespace() {
+                        out.push(parse_key(word).ok_or_else(|| format!("unknown key {part:?}"))?);
+                    }
+                }
+            }
         }
     }
     if out.is_empty() {
@@ -160,6 +169,14 @@ mod tests {
         assert_eq!(combo(&["ctrl", "c"]), vec![KeyTok::Ctrl, KeyTok::Char('c')]);
         assert_eq!(combo(&["ctrl+shift+T"]), vec![KeyTok::Ctrl, KeyTok::Shift, KeyTok::Char('t')]);
         assert_eq!(combo(&["cmd", "space"]), vec![KeyTok::Meta, KeyTok::Space]);
+    }
+
+    #[test]
+    fn space_separated_keys_split_but_two_word_names_do_not() {
+        assert_eq!(combo(&["ctrl c"]), vec![KeyTok::Ctrl, KeyTok::Char('c')]);
+        assert_eq!(combo(&["ctrl shift t"]), vec![KeyTok::Ctrl, KeyTok::Shift, KeyTok::Char('t')]);
+        assert_eq!(combo(&["page down"]), vec![KeyTok::PageDown]);
+        assert!(parse_combo(&["ctrl nonsense".to_string()]).is_err());
     }
 
     #[test]

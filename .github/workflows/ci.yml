@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --locked --all-targets
+      - name: Unit tests
+        run: cargo test --locked
+      # Drives the runner's real desktop through the Mac backend and checks,
+      # with a probe window, that every click, key and screenshot is right.
+      - name: Desktop control
+        run: cargo test --locked --test mac_input -- --ignored --nocapture
+      - name: Screenshot of the desktop afterwards
+        if: always()
+        run: screencapture -x target/mac-probe/desktop-after.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-probe
+          path: target/mac-probe/
+          if-no-files-found: ignore

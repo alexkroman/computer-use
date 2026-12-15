@@ -20,6 +20,7 @@ tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 enigo = "0.6"
 cpal = "0.18"
+core-graphics = "0.25.0"
 
 [profile.dev]
 opt-level = 1
