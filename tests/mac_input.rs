@@ -132,17 +132,20 @@ fn brief(events: &[Value]) -> String {
     format!("{} event(s) {}", events.len(), shown.join(" "))
 }
 
+/// Names a pixel by its dominant channel. `screencapture` returns pixels in
+/// the display's colour space and the PNG decoder ignores the profile, so on a
+/// wide-gamut panel sRGB green reads back as something like [155, 246, 83].
 fn colour_name(pixel: [u8; 3]) -> &'static str {
     let [r, g, b] = pixel.map(|c| c as i32);
     if r > 200 && g > 200 && b > 200 {
         "white"
     } else if r < 60 && g < 60 && b < 60 {
         "black"
-    } else if r > 150 && g < 110 && b < 110 {
+    } else if r > 150 && r > g + 60 && r > b + 60 {
         "red"
-    } else if g > 150 && r < 140 && b < 140 {
+    } else if g > 150 && g > r + 60 && g > b + 60 {
         "green"
-    } else if b > 150 && r < 110 && g < 110 {
+    } else if b > 150 && b > r + 60 && b > g + 60 {
         "blue"
     } else {
         "other"
@@ -165,13 +168,17 @@ fn mac_backend_delivers_what_it_is_asked_to() {
     };
     let mut probe = Probe::start(&dir);
     report.note(format!("probe ready: {}", probe.ready));
-    report.check("probe window is key and active", probe.ready["key"] == true && probe.ready["active"] == true, &probe.ready);
 
     // --- Screen size and screenshot -------------------------------------
     let size = mac.size().expect("size");
     let screen = (probe.ready["screen"][0].as_f64().unwrap() as u32, probe.ready["screen"][1].as_f64().unwrap() as u32);
     report.check("size() is the main screen in points", size == screen, format!("size {size:?}, AppKit says {screen:?}"));
 
+    // The screenshot includes the pointer: park it on blank window background,
+    // away from the patches and from the points sampled below.
+    let park = probe.at(400.0, 450.0);
+    mac.mouse_move(park.0, park.1).expect("mouse_move");
+    std::thread::sleep(Duration::from_millis(150));
     match mac.screenshot() {
         Ok(shot) => {
             let _ = shot.save(dir.join("screenshot.png"));
@@ -205,9 +212,13 @@ fn mac_backend_delivers_what_it_is_asked_to() {
         format!("sent {target:?}, now {cursor:?}"),
     );
 
-    // The first click may only activate the window; make sure it has focus.
+    // Since macOS 14 an app cannot take focus by itself, so the window starts
+    // out inactive when launched from a background process; a click gives it
+    // focus, as it would for any app the agent clicks into.
     mac.click(target.0, target.1, Button::Left, 1).expect("click");
-    probe.after();
+    let events = probe.after();
+    let key = of_type(&events, "focus").last().map_or(probe.ready["key"] == true, |e| e["key"] == true);
+    report.check("probe window is key after clicking it", key, brief(&events));
 
     // --- Clicks ---------------------------------------------------------
     for (name, count) in [("red", 1u32), ("green", 2), ("blue", 3)] {
@@ -294,7 +305,9 @@ fn mac_backend_delivers_what_it_is_asked_to() {
         ("cmd+shift+z", "z", None, &["cmd", "shift"]),
         ("ctrl+a", "a", None, &["ctrl"]),
         ("alt+Left", "", Some(123), &["alt"]),
-        ("cmd+shift+4", "4", None, &["cmd", "shift"]),
+        // Not cmd+shift+3/4/5: macOS takes those for screenshots. A letter, since
+        // the base character of shift+digit is the symbol (shift+4 is "$").
+        ("cmd+shift+k", "k", None, &["cmd", "shift"]),
     ];
     for (combo, base, code, wanted_mods) in combos {
         let parsed = match parse_combo(&[combo.to_string()]) {
@@ -306,7 +319,18 @@ fn mac_backend_delivers_what_it_is_asked_to() {
         };
         let sent = mac.key(&parsed);
         let events = probe.after();
-        let keys = of_type(&events, "keyDown");
+        if of_type(&events, "focus").iter().any(|e| e["key"] == false) {
+            report.note(format!("the probe window lost focus during {combo}: something else took it"));
+        }
+        // Other apps may answer a modifier with keys of their own (a dictation
+        // app sending cmd+c when ctrl goes down): set aside key presses
+        // carrying modifiers this combination did not ask for. A wrong
+        // modifier from the backend still fails, as the wanted key is missing.
+        let (keys, foreign): (Vec<&Value>, Vec<&Value>) =
+            of_type(&events, "keyDown").into_iter().partition(|e| mods(e).iter().all(|m| wanted_mods.contains(&m.as_str())));
+        if !foreign.is_empty() {
+            report.note(format!("{combo}: ignoring key presses from another app: {}", brief(&foreign.into_iter().cloned().collect::<Vec<_>>())));
+        }
         let ok = sent.is_ok()
             && keys.len() == 1
             && code.is_none_or(|c| keys[0]["keyCode"] == c)

@@ -33,7 +33,9 @@ impl X11Computer {
             .output()
             .context("running xdotool (is it installed?)")?;
         if !out.status.success() {
-            bail!("xdotool {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr).trim());
+            // Never echo what was typed: it may be a password.
+            let shown: Vec<&str> = if args.first() == Some(&"type") { vec!["type", "(text hidden)"] } else { args.to_vec() };
+            bail!("xdotool {:?} failed: {}", shown, String::from_utf8_lossy(&out.stderr).trim());
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }

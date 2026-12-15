@@ -28,6 +28,10 @@ pub struct AgentConfig {
     /// The home directory of the user whose desktop this is, told to the
     /// model so that "the Documents folder" becomes a path it can type.
     pub home: Option<String>,
+    /// Most actions the model may chain in one reply. Clicking 1, 7, × in a
+    /// calculator needs no fresh screenshot between them, and each model call
+    /// costs seconds.
+    pub max_actions: usize,
 }
 
 impl Default for AgentConfig {
@@ -42,6 +46,7 @@ impl Default for AgentConfig {
             run_dir: None,
             verbose: true,
             home: std::env::var("HOME").ok(),
+            max_actions: from_env("CUA_MAX_ACTIONS", 5).max(1) as usize,
         }
     }
 }
@@ -52,6 +57,8 @@ pub enum Outcome {
     Done { answer: Option<String> },
     /// The agent said the task cannot be done.
     Infeasible,
+    /// The agent needed the user and nobody answered.
+    NeedsUser { question: String },
     MaxSteps,
     Cancelled,
     Error(String),
@@ -66,6 +73,59 @@ pub struct RunResult {
     pub completion_tokens: u64,
 }
 
+/// A future answer to the agent's question; `None` when nobody answered.
+pub type Answer = std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>>>>;
+
+/// Puts the agent's questions to the user.
+pub trait AskUser {
+    /// `secret`: the answer is a password or code, so do not show it.
+    fn ask(&mut self, question: &str, secret: bool) -> Answer;
+}
+
+/// For unattended runs (the benchmark): there is nobody to ask.
+pub struct NoOne;
+
+impl AskUser for NoOne {
+    fn ask(&mut self, _: &str, _: bool) -> Answer {
+        Box::pin(async { None })
+    }
+}
+
+/// The placeholder the model types for the `n`th secret answer (from 1).
+fn secret_token(n: usize) -> String {
+    format!("{{{{secret_{n}}}}}")
+}
+
+/// `action` with secret placeholders replaced by the real answers, for
+/// execution only: the model, the terminal and the trajectory only ever see
+/// the placeholder.
+fn with_secrets(action: &Action, secrets: &[String]) -> Action {
+    match action {
+        Action::Type { text } if text.contains("{{secret_") => {
+            let mut text = text.clone();
+            for (i, secret) in secrets.iter().enumerate() {
+                text = text.replace(&secret_token(i + 1), secret);
+            }
+            Action::Type { text }
+        }
+        other => other.clone(),
+    }
+}
+
+/// `text` with every secret answer replaced by its placeholder, for anything
+/// that goes to the model, the terminal or the trajectory (an error from a
+/// failed `type`, say).
+fn scrub(text: &str, secrets: &[String]) -> String {
+    let mut text = text.to_string();
+    for (i, secret) in secrets.iter().enumerate().filter(|(_, s)| !s.is_empty()) {
+        text = text.replace(secret.as_str(), &secret_token(i + 1));
+    }
+    text
+}
+
+/// Questions a task may ask before it counts as needing the user outright.
+const MAX_QUESTIONS: usize = 3;
+
 struct Turn {
     image_b64: String,
     /// What the harness tells the model about the previous action.
@@ -74,7 +134,7 @@ struct Turn {
     reply: String,
 }
 
-fn system_prompt(platform: &str, home: Option<&str>) -> String {
+fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize) -> String {
     let home_note = match home {
         Some(home) => format!(" The user's home folder is {home}; folders such as Documents, Downloads, Desktop and Pictures are inside it."),
         None => String::new(),
@@ -91,8 +151,8 @@ fn system_prompt(platform: &str, home: Option<&str>) -> String {
                     "thought": {"type": "string", "description": "Always first: what the screenshot shows, any values you must remember or add up (written out), and what this action is for."},
                     "action": {
                         "type": "string",
-                        "enum": ["key", "type", "mouse_move", "left_click", "left_click_drag", "right_click", "middle_click", "double_click", "triple_click", "scroll", "hscroll", "wait", "open_app", "terminate"],
-                        "description": "The action to perform:\n* `key`: Press the keys in `keys` together as one combination, e.g. [\"ctrl\", \"s\"] or [\"Return\"].\n* `type`: Type `text` on the keyboard into the focused element. \"\\n\" presses Enter.\n* `mouse_move`: Move the cursor to `coordinate`.\n* `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click`: Click at `coordinate`.\n* `left_click_drag`: Press at `start_coordinate`, drag to `coordinate`, release.\n* `scroll`, `hscroll`: Scroll the wheel at `coordinate` by `pixels` notches.\n* `wait`: Wait `time` seconds for something to finish.\n* `open_app`: Start the application named `app`, or open a file path or URL.\n* `terminate`: End the task and report its `status`."
+                        "enum": ["key", "type", "mouse_move", "left_click", "left_click_drag", "right_click", "middle_click", "double_click", "triple_click", "scroll", "hscroll", "wait", "open_app", "ask_user", "terminate"],
+                        "description": "The action to perform:\n* `key`: Press the keys in `keys` together as one combination, e.g. [\"ctrl\", \"s\"] or [\"Return\"].\n* `type`: Type `text` on the keyboard into the focused element. \"\\n\" presses Enter.\n* `mouse_move`: Move the cursor to `coordinate`.\n* `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click`: Click at `coordinate`.\n* `left_click_drag`: Press at `start_coordinate`, drag to `coordinate`, release.\n* `scroll`, `hscroll`: Scroll the wheel at `coordinate` by `pixels` notches.\n* `wait`: Wait `time` seconds for something to finish.\n* `open_app`: Start the application named `app`, or open a file path or URL.\n* `ask_user`: Ask the user `question` and wait for the answer.\n* `terminate`: End the task and report its `status`."
                     },
                     "keys": {"type": "array", "description": "Keys for `key`, pressed together."},
                     "modifiers": {"type": "array", "description": "Optional, for clicks: keys held during the click, e.g. [\"shift\"] to extend a selection to the clicked point or [\"ctrl\"] to add to it."},
@@ -102,6 +162,8 @@ fn system_prompt(platform: &str, home: Option<&str>) -> String {
                     "pixels": {"type": "number", "description": "Wheel notches for `scroll`: positive scrolls up, negative scrolls down."},
                     "time": {"type": "number", "description": "Seconds for `wait`."},
                     "app": {"type": "string", "description": "Application name, file path or URL for `open_app`."},
+                    "question": {"type": "string", "description": "For `ask_user`: one short question the user can answer in a few words."},
+                    "secret": {"type": "boolean", "description": "For `ask_user`: true when the answer is a password, one-time code or other credential, so it is never shown or logged."},
                     "status": {"type": "string", "enum": ["success", "failure"], "description": "For `terminate`."},
                     "answer": {"type": "string", "description": "For `terminate`: the answer, when the task asks a question."}
                 }
@@ -109,9 +171,24 @@ fn system_prompt(platform: &str, home: Option<&str>) -> String {
         }
     });
     let platform_notes = match platform {
-        "macos" => "The computer is a Mac. Use cmd (not ctrl) for shortcuts: cmd+c, cmd+v, cmd+s, cmd+w, cmd+q, cmd+tab, cmd+space for Spotlight. Start applications with open_app (for example \"Safari\", \"Notes\", \"System Settings\") rather than hunting for them in the Dock. The menu bar of the frontmost application is at the top of the screen.",
+        "macos" => "The computer is a Mac. Use cmd (not ctrl) for shortcuts: cmd+c, cmd+v, cmd+s, cmd+w, cmd+q, cmd+tab, cmd+space for Spotlight. Start applications with open_app (for example \"Safari\", \"Notes\", \"System Settings\") rather than hunting for them in the Dock. The menu bar of the frontmost application is at the top of the screen. A flat grey rectangle is the console window this agent runs in, hidden on purpose: do not click it or try to read it; if it covers something you need, bring that application's window to the front instead.",
         _ => "The computer runs Linux with a simple window manager. Use ctrl for shortcuts. Start applications with open_app using the program's command name (for example \"xterm\", \"mousepad\", \"pcmanfm\", \"galculator\", \"libreoffice --calc\").",
     };
+    let reply_rule = "Every turn, reply with one line starting with \"Thought:\" that says what the screenshot shows and what you will do next, followed by exactly one <tool_call>.";
+    let next_rule = if max_actions > 1 {
+        format!("\n- To save time, keyboard actions that follow from this screenshot can ride along in the same call: give the first action as usual and up to {} type, key or wait actions, in order, in `next`. Good uses: clicking a field and then typing into it, typing and then pressing Return, a shortcut and then typing. When you click into a text field you can see, put what you will type (and a Return, if needed) in that click's `next` rather than waiting a turn. `next` itself holds only keyboard actions: a further click, drag or scroll needs a new call, after you have seen the screen. Leave `next` out when the first action will open a menu, dialog, page or application you have not seen yet. Example, searching from a visible search box:\n<tool_call>\n{{\"name\": \"computer_use\", \"arguments\": {{\"action\": \"left_click\", \"coordinate\": [500, 80], \"next\": [{{\"action\": \"type\", \"text\": \"flights to Lisbon\"}}, {{\"action\": \"key\", \"keys\": [\"Return\"]}}]}}}}\n</tool_call>", max_actions - 1)
+    } else {
+        String::new()
+    };
+    let next_property = if max_actions > 1 {
+        json!({"type": "array", "description": "Optional: keyboard actions (type, key, wait) to run straight after this one, in order, e.g. [{\"action\": \"type\", \"text\": \"hello\"}, {\"action\": \"key\", \"keys\": [\"Return\"]}]."})
+    } else {
+        Value::Null
+    };
+    let mut tool = tool;
+    if !next_property.is_null() {
+        tool["function"]["parameters"]["properties"]["next"] = next_property;
+    }
     format!(
         "You are an agent that completes tasks on a computer by looking at screenshots and using the mouse and keyboard.\n\n\
 # Tools\n\nYou may call one function per turn to act on the computer.\n\n\
@@ -120,15 +197,16 @@ For each function call, return a json object with function name and arguments wi
 <tool_call>\n{{\"name\": <function-name>, \"arguments\": <args-json-object>}}\n</tool_call>\n\n\
 # How to work\n\n\
 - {platform_notes}{home_note}\n\
-- Every turn, reply with one line starting with \"Thought:\" that says what the screenshot shows and what you will do next, followed by exactly one <tool_call>.\n\
+- {reply_rule}{next_rule}\n\
 - After each action you receive a new screenshot. Check that the last action did what you intended before going on; if it did not, try a different way instead of repeating it.\n\
 - Click a text field before typing into it. To replace existing text, select it first (triple_click or select-all) and then type.\n\
 - Prefer keyboard shortcuts and typing exact paths or names over long mouse sequences when they are reliable.\n\
-- Changes to a document or setting only count once saved or applied; a file must end up exactly where the task says, with the requested name and format.\n\
+- Changes to an existing file or setting only count once saved or applied; a file must end up exactly where the task says, with the requested name and format. Do not save a new, untitled document unless the task asks for it to be saved.\n\
 - Do exactly what the task asks and nothing more. Dismiss dialogs that are in the way.\n\
 - You only see the last few screenshots; older ones are removed. When the screen shows information you will need later (values to copy, a list of people, numbers to add up), write all of it out in full in your Thought at that moment, and work from those notes afterwards.\n\
 - Never invent a value. A URL, name, number or path you enter must come from the task or from what is on screen (for a page's address, read it from the browser's address bar).\n\
 - When a task needs arithmetic, write out each number and the running total in your Thought before giving the result.\n\
+- Use ask_user only for something only the user can supply: a password or one-time code, a choice the task leaves open that matters (which of several matching contacts, files or accounts), or a go-ahead before something hard to undo that the task did not clearly ask for (sending, buying, deleting). Ask one short question that can be answered in a few words, with secret set to true when asking for a password or code; the answer arrives with the next screenshot. Never repeat a secret answer in your Thought. Never ask about something you can see or work out, and never ask permission for what the task already says to do.\n\
 - When the task is complete, call terminate with status \"success\". If the task asks a question, put the answer in \"answer\", as short as possible (just the value).\n\
 - The task may be a transcribed spoken request, so read it charitably: when the wording is ambiguous or slightly garbled, do the most sensible thing it could mean rather than giving up.\n\
 - Some tasks are impossible: they ask for a feature the application does not have, hardware or an account this computer lacks, or data that does not exist. Judge this early. If one or two quick checks show the task cannot be done as asked, call terminate with status \"failure\" right away. If a file the task names is not where the task says it is, that is such a case: do not search the disk for a stand-in. Never install software, change system configuration, substitute other data or invent a workaround to force such a task through, and never report success for something you did not actually do.\n\
@@ -180,6 +258,41 @@ pub fn changed_fraction(a: &RgbImage, b: &RgbImage) -> f64 {
         total += 1;
         if pa != pb {
             differing += 1;
+        }
+    }
+    differing as f64 / total.max(1) as f64
+}
+
+/// Where an action points, if anywhere.
+fn target(action: &Action) -> Option<GridPoint> {
+    match action {
+        Action::Click { at, .. } | Action::MouseMove { at } => Some(*at),
+        Action::Drag { from, .. } => Some(*from),
+        Action::Scroll { at, .. } => *at,
+        _ => None,
+    }
+}
+
+/// Fraction of the square around `point` (a grid point) whose pixels clearly
+/// differ between two screenshots. Small differences (a text cursor, font
+/// smoothing) are ignored, and so is everything outside the square, such as a
+/// video playing elsewhere on screen.
+fn changed_near(a: &RgbImage, b: &RgbImage, point: GridPoint) -> f64 {
+    if a.dimensions() != b.dimensions() {
+        return 1.0;
+    }
+    let (w, h) = a.dimensions();
+    let half = (w.max(h) / 32).max(8) as i64;
+    let cx = (point.0.clamp(0.0, 1000.0) / 1000.0 * (w - 1) as f64) as i64;
+    let cy = (point.1.clamp(0.0, 1000.0) / 1000.0 * (h - 1) as f64) as i64;
+    let (mut total, mut differing) = (0u32, 0u32);
+    for y in (cy - half).max(0)..(cy + half).min(h as i64) {
+        for x in (cx - half).max(0)..(cx + half).min(w as i64) {
+            let (pa, pb) = (a.get_pixel(x as u32, y as u32).0, b.get_pixel(x as u32, y as u32).0);
+            total += 1;
+            if pa.iter().zip(pb).any(|(p, q)| p.abs_diff(q) > 24) {
+                differing += 1;
+            }
         }
     }
     differing as f64 / total.max(1) as f64
@@ -253,7 +366,7 @@ pub fn execute(computer: &mut dyn Computer, action: &Action) -> Result<()> {
             std::thread::sleep(Duration::from_millis(1500));
             Ok(())
         }
-        Action::Terminate { .. } => Ok(()),
+        Action::Terminate { .. } | Action::AskUser { .. } => Ok(()),
     }
 }
 
@@ -295,7 +408,7 @@ pub async fn first_action(
         note: "This is the current screen.".to_string(),
         reply: String::new(),
     };
-    let messages = build_messages(&system_prompt(platform, None), task, &[turn], 1);
+    let messages = build_messages(&system_prompt(platform, None, AgentConfig::default().max_actions), task, &[turn], 1);
     Ok(decide(&llm.complete(&messages).await?))
 }
 
@@ -315,6 +428,7 @@ fn describe(action: &Action) -> String {
         Action::Hold { keys, down } => format!("{} {}", if *down { "hold" } else { "release" }, keys.join("+")),
         Action::Wait { seconds } => format!("wait {seconds}s"),
         Action::Open { target } => format!("open {target:?}"),
+        Action::AskUser { question, .. } => format!("ask {question:?}"),
         Action::Terminate { success, answer } => match (success, answer) {
             (true, Some(a)) => format!("done, answer {a:?}"),
             (true, None) => "done".into(),
@@ -330,15 +444,19 @@ pub async fn run_task(
     task: &str,
     config: &AgentConfig,
     cancel: &AtomicBool,
+    ask: &mut dyn AskUser,
 ) -> RunResult {
     let started = Instant::now();
     let mut result = RunResult { outcome: Outcome::MaxSteps, steps: 0, seconds: 0.0, prompt_tokens: 0, completion_tokens: 0 };
-    let system = system_prompt(computer.platform(), config.home.as_deref());
+    let system = system_prompt(computer.platform(), config.home.as_deref(), config.max_actions);
     let mut turns: Vec<Turn> = Vec::new();
     let mut log: Vec<Value> = Vec::new();
     let mut note = "This is the current screen.".to_string();
     let mut previous_shot: Option<RgbImage> = None;
-    let mut previous_action: Option<Action> = None;
+    let mut previous_actions: Vec<Action> = Vec::new();
+    let mut previous_told: Option<String> = None;
+    let mut questions = 0usize;
+    let mut secrets: Vec<String> = Vec::new();
     let mut repeats = 0usize;
     let mut recent: Vec<String> = Vec::new();
     let mut held: Vec<String> = Vec::new();
@@ -363,8 +481,8 @@ pub async fn run_task(
             Ok(s) => s,
             Err(e) => break Outcome::Error(format!("screenshot failed: {e:#}")),
         };
-        if let (Some(prev), Some(action)) = (&previous_shot, &previous_action) {
-            let visible = !matches!(action, Action::Wait { .. } | Action::MouseMove { .. });
+        if let Some(prev) = &previous_shot {
+            let visible = previous_actions.iter().any(|a| !matches!(a, Action::Wait { .. } | Action::MouseMove { .. } | Action::AskUser { .. }));
             if visible && changed_fraction(prev, &shot) < 0.0002 {
                 note.push_str(" The screen did not change after your last action; it may have had no effect.");
             }
@@ -389,11 +507,10 @@ pub async fn run_task(
         result.steps += 1;
         let decision = decide(&completion);
         let turn = turns.last_mut().expect("just pushed");
-        turn.reply = format!(
-            "Thought: {}\n<tool_call>\n{}\n</tool_call>",
-            decision.thought,
-            json!({"name": "computer_use", "arguments": decision.call_json})
-        );
+        turn.reply = format!("Thought: {}", decision.thought);
+        for call in std::iter::once(&decision.call_json).chain(decision.more.iter().map(|(call, _)| call)) {
+            turn.reply.push_str(&format!("\n<tool_call>\n{}\n</tool_call>", json!({"name": "computer_use", "arguments": call})));
+        }
         if config.verbose {
             eprintln!("  [{:>2}] {}", result.steps, decision.thought.replace('\n', " "));
         }
@@ -421,52 +538,177 @@ pub async fn run_task(
                 if bad_replies >= 3 {
                     break 'steps Outcome::Error(format!("the model kept sending unusable actions: {problem}"));
                 }
-                note = format!("Your last reply could not be used: {problem}. Reply with a Thought line and exactly one <tool_call>.");
-                previous_action = None;
+                note = format!("Your last reply could not be used: {problem}. Reply with a Thought line and a <tool_call>.");
+                previous_actions.clear();
                 continue;
             }
         };
-        if config.verbose {
-            eprintln!("       → {}", describe(&action));
-        }
-        entry["action"] = json!(describe(&action));
-
         if let Action::Terminate { success, answer } = &action {
+            if config.verbose {
+                eprintln!("       → {}", describe(&action));
+            }
+            entry["action"] = json!(describe(&action));
             log.push(entry);
             break if *success { Outcome::Done { answer: answer.clone() } } else { Outcome::Infeasible };
         }
-        repeats = if previous_action.as_ref() == Some(&action) { repeats + 1 } else { 0 };
+
+        // The actions this reply asked for, cut down to what may run.
+        let mut batch = vec![action];
+        let mut batch_note = String::new();
+        for (i, (_, parsed)) in decision.more.into_iter().enumerate() {
+            match parsed {
+                // Measured on a Mac calculator: chained clicks after the first
+                // were planned from the layout, not pointed at, and missed
+                // (8 for 1, 6 for 7), while single clicks all landed.
+                Ok(next) if !matches!(next, Action::Type { .. } | Action::Key { .. } | Action::Wait { .. }) => {
+                    batch_note.push_str(&format!(" Action {} of your reply ({}) was not run: only type, key and wait actions may follow in `next`; give each click its own call after looking at the screen.", i + 2, describe(&next)));
+                    break;
+                }
+                Ok(next) => batch.push(next),
+                Err(problem) => {
+                    batch_note.push_str(&format!(" Action {} of your reply could not be used ({problem}); it and any after it were not run.", i + 2));
+                    break;
+                }
+            }
+        }
+        if batch.len() > config.max_actions {
+            batch_note.push_str(&format!(" Only the first {} actions of your reply were run.", config.max_actions));
+            batch.truncate(config.max_actions);
+        }
+        // A task is only finished once its result has been seen.
+        if let Some(i) = batch.iter().position(|a| matches!(a, Action::Terminate { .. })) {
+            batch.truncate(i);
+            batch_note.push_str(" You called terminate in the same reply as other actions, so it was ignored: check the result on this screen and call terminate on its own if the task is done.");
+        }
+        // Nothing runs after a question: the answer may change the plan.
+        if let Some(i) = batch.iter().position(|a| matches!(a, Action::AskUser { .. })) {
+            batch.truncate(i + 1);
+        }
+
+        let told = batch.iter().map(describe).collect::<Vec<_>>().join("; ");
+        entry["action"] = json!(told);
+        if batch.len() > 1 {
+            entry["actions"] = json!(batch.iter().map(describe).collect::<Vec<_>>());
+        }
+        repeats = if previous_told.as_deref() == Some(told.as_str()) { repeats + 1 } else { 0 };
         // A loop of two or three actions never repeats one back to back.
-        let told = describe(&action);
         let seen_before = recent.iter().filter(|past| **past == told).count();
-        recent.push(told);
+        recent.push(told.clone());
         if recent.len() > 12 {
             recent.remove(0);
         }
-        note = "This is the screen after your last action.".to_string();
-        let ran = execute(computer, &action);
-        // A key the model holds stays down for one action only: a forgotten
-        // shift turns every later click and keystroke into something else.
-        match &action {
-            Action::Hold { keys, down: true } => held = keys.clone(),
-            _ if !held.is_empty() => {
-                if let Ok(combo) = parse_combo(&held) {
-                    let _ = computer.hold(&combo, false);
+
+        let mut ran: Vec<Action> = Vec::new();
+        let mut failure: Option<String> = None;
+        let mut cut_short = false;
+        let mut answered: Option<String> = None;
+        for (i, action) in batch.iter().enumerate() {
+            if i > 0 {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
                 }
-                held.clear();
+                // Later actions were planned on the screenshot the model saw.
+                // If the place this one acts on has changed since (a dialog
+                // or menu over it, a new page), it would land on the wrong
+                // thing. Keys and typing go where the last click put focus.
+                std::thread::sleep(Duration::from_millis(200));
+                let check_at = target(action).or_else(|| ran.iter().rev().find_map(target));
+                let moved_on = matches!(ran.last(), Some(Action::Open { .. }))
+                    || match (check_at, &previous_shot) {
+                        (Some(point), Some(seen)) => computer.screenshot().map_or(true, |now| changed_near(seen, &now, point) > 0.35),
+                        _ => false,
+                    };
+                if moved_on {
+                    cut_short = true;
+                    break;
+                }
             }
-            _ => {}
+            if config.verbose {
+                eprintln!("       → {}", describe(action));
+            }
+            if let Action::AskUser { question, secret } = action {
+                questions += 1;
+                if config.verbose {
+                    eprintln!("❓ {question}");
+                }
+                let answer = if questions > MAX_QUESTIONS { None } else { ask.ask(question, *secret).await };
+                if cancel.load(Ordering::Relaxed) {
+                    log.push(entry);
+                    break 'steps Outcome::Cancelled;
+                }
+                let Some(answer) = answer else {
+                    entry["error"] = json!("nobody answered");
+                    log.push(entry);
+                    break 'steps Outcome::NeedsUser { question: question.clone() };
+                };
+                if *secret {
+                    // The model never receives a secret: it types a
+                    // placeholder, which becomes the answer only as it is
+                    // typed. So the secret stays out of the model provider,
+                    // the terminal and the trajectory.
+                    secrets.push(answer);
+                    let token = secret_token(secrets.len());
+                    if config.verbose {
+                        eprintln!("💬 (answer hidden; the model types it as {token})");
+                    }
+                    entry["answer"] = json!("<redacted>");
+                    answered = Some(format!(" You asked the user {question:?}. The answer is secret and hidden from you: to enter it, use the type action with the text {token} exactly, and it is replaced by the real answer as it is typed."));
+                } else {
+                    if config.verbose {
+                        eprintln!("💬 {answer}");
+                    }
+                    entry["answer"] = json!(answer);
+                    answered = Some(format!(" You asked the user {question:?} and they answered: {answer:?}"));
+                }
+                ran.push(action.clone());
+                break;
+            }
+            let result = execute(computer, &with_secrets(action, &secrets));
+            ran.push(action.clone());
+            // A key the model holds stays down for one action only: a forgotten
+            // shift turns every later click and keystroke into something else.
+            match action {
+                Action::Hold { keys, down: true } => held = keys.clone(),
+                _ if !held.is_empty() => {
+                    if let Ok(combo) = parse_combo(&held) {
+                        let _ = computer.hold(&combo, false);
+                    }
+                    held.clear();
+                }
+                _ => {}
+            }
+            if let Err(e) = result {
+                let e = scrub(&format!("{e:#}"), &secrets);
+                failure = Some(if batch.len() > 1 { format!("Action {} ({}) failed: {e}.", i + 1, describe(action)) } else { format!("Your last action failed: {e}.") });
+                break;
+            }
         }
-        if let Err(e) = ran {
-            entry["error"] = json!(format!("{e:#}"));
-            note = format!("Your last action failed: {e:#}.");
+
+        if let (Some(dir), Some(seen)) = (&config.run_dir, &previous_shot) {
+            if let Some(marked) = crate::marks::mark_actions(seen, &ran) {
+                let _ = marked.save(dir.join(format!("step_{:02}_actions.png", result.steps - 1)));
+            }
+        }
+
+        note = if ran.len() > 1 { "This is the screen after your last actions." } else { "This is the screen after your last action." }.to_string();
+        if let Some(failure) = &failure {
+            entry["error"] = json!(failure);
+            note = failure.clone();
         } else if seen_before >= 3 {
             note.push_str(" You are going round in circles: you have taken this exact action several times recently. The approach is not working; do something different (a menu, a dialog or a keyboard shortcut instead).");
         } else if repeats >= 2 {
             note.push_str(" You have now repeated the same action several times; it is not working, so do something different.");
         }
+        if cut_short {
+            note.push_str(&format!(" Only the first {} of your {} actions ran: the screen changed, so the rest were planned on an old screenshot.", ran.len(), batch.len()));
+        }
+        note.push_str(&batch_note);
+        if let Some(answered) = answered {
+            note.push_str(&answered);
+        }
         log.push(entry);
-        previous_action = Some(action);
+        previous_told = Some(told);
+        previous_actions = ran;
     };
 
     result.seconds = started.elapsed().as_secs_f64();
@@ -586,6 +828,37 @@ mod tests {
         assert!(has_image(&messages[3]));
         assert!(has_image(&messages[5]));
         assert!(messages[1]["content"][0]["text"].as_str().unwrap().starts_with("Task: do it"));
+    }
+
+    #[test]
+    fn secrets_are_filled_in_only_for_typing() {
+        let secrets = vec!["hunter2".to_string(), "4821".to_string()];
+        let typed = with_secrets(&Action::Type { text: "{{secret_1}}\n".into() }, &secrets);
+        assert_eq!(typed, Action::Type { text: "hunter2\n".into() });
+        let code = with_secrets(&Action::Type { text: "code {{secret_2}}".into() }, &secrets);
+        assert_eq!(code, Action::Type { text: "code 4821".into() });
+        let plain = Action::Type { text: "hello".into() };
+        assert_eq!(with_secrets(&plain, &secrets), plain);
+        assert_eq!(describe(&Action::Type { text: "{{secret_1}}".into() }), "type \"{{secret_1}}\"", "logs keep the placeholder");
+        assert_eq!(scrub("xdotool type hunter2 failed", &secrets), "xdotool type {{secret_1}} failed");
+    }
+
+    #[test]
+    fn change_far_from_the_target_is_ignored() {
+        let a = RgbImage::from_pixel(1000, 1000, image::Rgb([255, 255, 255]));
+        let mut b = a.clone();
+        // A "video" filling the right half changes; the target is on the left.
+        for y in 0..1000 {
+            for x in 500..1000 {
+                b.put_pixel(x, y, image::Rgb([0, 0, 0]));
+            }
+        }
+        assert_eq!(changed_near(&a, &b, (200.0, 500.0)), 0.0);
+        assert!(changed_near(&a, &b, (800.0, 500.0)) > 0.9);
+        // A text cursor's faint change does not count.
+        let mut c = a.clone();
+        c.put_pixel(200, 500, image::Rgb([240, 240, 240]));
+        assert_eq!(changed_near(&a, &c, (200.0, 500.0)), 0.0);
     }
 
     #[test]

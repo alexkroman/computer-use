@@ -71,6 +71,14 @@ that says call the dentist"). It starts when you stop speaking.
 - `--wake-word computer` only acts on sentences that start with "computer", so
   it ignores the rest of the room.
 - `--speak` says the outcome aloud.
+- **When it needs you** (a password, a code, which of two contacts) it asks
+  aloud and takes your next sentence as the answer. In `cua run` it asks on
+  the terminal; passwords and codes are not shown as you type. The model never
+  sees them either: it types a placeholder (`{{secret_1}}`) that becomes the
+  real answer only as it is typed, so they stay out of the model provider,
+  the terminal and the run log.
+- `--out runs/NAME` keeps every screenshot, a copy with each click marked and
+  numbered (`step_NN_actions.png`), and the full trajectory.
 - No microphone handy? `./target/release/cua run "open the calculator and compute 17 times 23"`.
 
 It controls the real mouse and keyboard and can do anything you can do from
@@ -80,7 +88,8 @@ them, so watch it, and keep your hands off the trackpad while it works.
 
 Each step: take a screenshot → send it to the model with the task and the
 recent history → the model replies with one action (click, type, key, scroll,
-drag, open an app, or finish) → perform it → wait for the screen to settle.
+drag, open an app, ask the user, or finish), optionally followed by keyboard
+actions → perform them → wait for the screen to settle.
 
 Things that turned out to matter:
 
@@ -96,6 +105,22 @@ Things that turned out to matter:
   screens go to the model at their own size, up to 3840 px: halving a 4K
   screenshot to 1920 dropped click accuracy on small targets from 87% to 74%,
   and on real application windows 2880 px lifted icon clicks from 69% to 80%.
+- **Its own console.** The terminal running `cua` shows the model's thoughts
+  ("the display shows 391"), and a model checking its work could read its own
+  claims back. On a Mac the console's visible area is painted grey in every
+  screenshot (`CUA_SHOW_OWN_WINDOW=1` to turn off). Grey, not cut out: it
+  still covers what is behind it, so a click there would land in the terminal.
+- **Chaining actions.** Every model call costs seconds, so a click may carry
+  keyboard actions in `next` (click a field, type, press Return): a TextEdit
+  task went from 12 calls and 148 s to 4 calls and 48 s. Clicks are never
+  chained: told it could, the model planned later clicks from the keypad
+  layout instead of pointing at them and hit 8 for 1 and 6 for 7, while one
+  click per call hit every time. Repeated `<tool_call>` tags did not work at
+  all: the model stops after one call on every provider; an array inside the
+  call, with an example, did. A chained action is skipped if the spot it acts
+  on has changed since the model looked (a dialog over it); the check is local
+  because a video call elsewhere on screen changed 21% of the pixels.
+  `CUA_MAX_ACTIONS=1` turns chaining off.
 - **Knowing when to quit.** Told only "say so if a task is impossible", it
   spent every step trying to force impossible tasks through (once by
   installing Bluetooth packages as root). It is now told to judge feasibility

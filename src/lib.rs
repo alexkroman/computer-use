@@ -9,6 +9,7 @@ pub mod computer;
 pub mod ground;
 pub mod keys;
 pub mod llm;
+pub mod marks;
 pub mod stt;
 pub mod stt_mock;
 pub mod voice;

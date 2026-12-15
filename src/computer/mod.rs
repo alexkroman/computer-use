@@ -7,6 +7,7 @@ use image::RgbImage;
 
 #[cfg(target_os = "linux")]
 pub mod linux;
+pub mod mask;
 #[cfg(target_os = "macos")]
 pub mod macos;
 

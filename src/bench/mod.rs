@@ -10,7 +10,7 @@
 pub mod eval;
 pub mod sandbox;
 
-use crate::agent::{run_task, AgentConfig, Outcome};
+use crate::agent::{run_task, AgentConfig, NoOne, Outcome};
 use crate::computer::linux::X11Computer;
 use crate::llm::Llm;
 use anyhow::{Context, Result};
@@ -143,12 +143,13 @@ pub async fn run_one(llm: &Llm, task: &Task, options: &OneOptions) -> TaskResult
         ..AgentConfig::default()
     };
     let cancel = AtomicBool::new(false);
-    let run = run_task(llm, &mut computer, &task.instruction, &config, &cancel).await;
+    let run = run_task(llm, &mut computer, &task.instruction, &config, &cancel, &mut NoOne).await;
     result.steps = run.steps;
     result.seconds = run.seconds;
     result.outcome = match &run.outcome {
         Outcome::Done { .. } => "Done".into(),
         Outcome::Infeasible => "Infeasible".into(),
+        Outcome::NeedsUser { question } => format!("NeedsUser: {question}"),
         Outcome::MaxSteps => "MaxSteps".into(),
         Outcome::Cancelled => "Cancelled".into(),
         Outcome::Error(e) => format!("Error: {e}"),
