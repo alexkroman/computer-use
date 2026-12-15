@@ -33,9 +33,10 @@ have() {
   return 1
 }
 
-# Tracked files matching the given patterns, one per line.
-tracked() {
-  git ls-files -- "$@"
+# Sets `files` to the tracked files matching the given patterns.
+list() {
+  files=()
+  while IFS= read -r line; do files+=("$line"); done < <(git ls-files -- "$@")
 }
 
 # --- Rust -------------------------------------------------------------------
@@ -47,49 +48,45 @@ fi
 run "cargo clippy" cargo clippy --quiet --all-targets -- -D warnings
 
 # --- Python -----------------------------------------------------------------
-python=()
-while IFS= read -r line; do python+=("$line"); done < <(tracked '*.py')
-if [ "${#python[@]}" -gt 0 ] && have ruff; then
+list '*.py'
+if [ "${#files[@]}" -gt 0 ] && have ruff; then
   if [ -n "$fix" ]; then
-    run "ruff format" ruff format --quiet "${python[@]}"
-    run "ruff check" ruff check --quiet --fix "${python[@]}"
+    run "ruff format" ruff format --quiet "${files[@]}"
+    run "ruff check" ruff check --quiet --fix "${files[@]}"
   else
-    run "ruff format --check" ruff format --quiet --check "${python[@]}"
-    run "ruff check" ruff check --quiet "${python[@]}"
+    run "ruff format --check" ruff format --quiet --check "${files[@]}"
+    run "ruff check" ruff check --quiet "${files[@]}"
   fi
 fi
 
 # --- Shell ------------------------------------------------------------------
-shell=()
-while IFS= read -r line; do shell+=("$line"); done < <(tracked '*.sh' '.githooks/*')
-if [ "${#shell[@]}" -gt 0 ]; then
+list '*.sh' '.githooks/*'
+if [ "${#files[@]}" -gt 0 ]; then
   if have shfmt; then
     if [ -n "$fix" ]; then
-      run "shfmt" shfmt -i 2 -ci -w "${shell[@]}"
+      run "shfmt" shfmt -i 2 -ci -w "${files[@]}"
     else
-      run "shfmt -d" shfmt -i 2 -ci -d "${shell[@]}"
+      run "shfmt -d" shfmt -i 2 -ci -d "${files[@]}"
     fi
   fi
-  have shellcheck && run "shellcheck" shellcheck "${shell[@]}"
+  have shellcheck && run "shellcheck" shellcheck "${files[@]}"
 fi
 
 # --- Swift ------------------------------------------------------------------
-swift=()
-while IFS= read -r line; do swift+=("$line"); done < <(tracked '*.swift')
-if [ "${#swift[@]}" -gt 0 ] && have swift-format; then
-  [ -n "$fix" ] && run "swift-format" swift-format format -i "${swift[@]}"
-  run "swift-format lint" swift-format lint --strict "${swift[@]}"
+list '*.swift'
+if [ "${#files[@]}" -gt 0 ] && have swift-format; then
+  [ -n "$fix" ] && run "swift-format" swift-format format -i "${files[@]}"
+  run "swift-format lint" swift-format lint --strict "${files[@]}"
 fi
 
 # --- Markdown, YAML, JavaScript, CSS, JSON config ----------------------------
 if have prettier; then
-  other=()
-  while IFS= read -r line; do other+=("$line"); done < <(tracked '*.md' '*.yml' '*.yaml' '*.cjs' '*.js' '*.css' '.prettierrc.json')
-  if [ "${#other[@]}" -gt 0 ]; then
+  list '*.md' '*.yml' '*.yaml' '*.cjs' '*.js' '*.css' '.prettierrc.json'
+  if [ "${#files[@]}" -gt 0 ]; then
     if [ -n "$fix" ]; then
-      run "prettier" prettier --log-level warn --write "${other[@]}"
+      run "prettier" prettier --log-level warn --write "${files[@]}"
     else
-      run "prettier --check" prettier --log-level warn --check "${other[@]}"
+      run "prettier --check" prettier --log-level warn --check "${files[@]}"
     fi
   fi
 fi

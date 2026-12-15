@@ -10,6 +10,7 @@ use image::RgbImage;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
@@ -295,6 +296,11 @@ pub fn changed_fraction(a: &RgbImage, b: &RgbImage) -> f64 {
     differing as f64 / total.max(1) as f64
 }
 
+/// Whether an action is expected to change what is on screen.
+fn changes_screen(action: &Action) -> bool {
+    !matches!(action, Action::Wait { .. } | Action::MouseMove { .. } | Action::AskUser { .. })
+}
+
 /// Where an action points, if anywhere.
 fn target(action: &Action) -> Option<GridPoint> {
     match action {
@@ -330,6 +336,21 @@ fn changed_near(a: &RgbImage, b: &RgbImage, point: GridPoint) -> f64 {
     differing as f64 / total.max(1) as f64
 }
 
+/// Below this fraction of changed pixels, the screen counts as unchanged.
+const NO_CHANGE: f64 = 0.0002;
+
+/// Milliseconds since `clock` was last read, restarting it.
+fn lap(clock: &mut Instant) -> u64 {
+    let ms = clock.elapsed().as_millis() as u64;
+    *clock = Instant::now();
+    ms
+}
+
+/// The tool calls of a reply, whatever the wording of the thought before them.
+fn calls(reply: &str) -> Option<&str> {
+    reply.find("<tool_call>").map(|at| &reply[at..])
+}
+
 /// Screenshots until two in a row match, so the model sees a finished
 /// animation or page load rather than a frame from the middle of it.
 ///
@@ -341,7 +362,10 @@ fn changed_near(a: &RgbImage, b: &RgbImage, point: GridPoint) -> f64 {
 /// - a small one may be only a hover highlight or a pressed button ahead of
 ///   the real response, so it gets `SMALL_CHANGE` first;
 /// - none at all gets `REACTION`, for an app that is slow to respond.
-fn settled_screenshot(computer: &mut dyn Computer, before: Option<&RgbImage>) -> Result<RgbImage> {
+///
+/// Also returns the fraction of the screen that differs from `before`.
+fn settled_screenshot(computer: &mut dyn Computer, before: Option<&RgbImage>) -> Result<(RgbImage, Option<f64>)> {
+    const LARGE_CHANGE: f64 = 0.01;
     const POLL: Duration = Duration::from_millis(120);
     const SMALL_CHANGE: Duration = Duration::from_millis(500);
     const REACTION: Duration = Duration::from_millis(900);
@@ -354,15 +378,17 @@ fn settled_screenshot(computer: &mut dyn Computer, before: Option<&RgbImage>) ->
         let next = computer.screenshot()?;
         let waited = started.elapsed();
         // A blinking text cursor changes a few pixels forever; ignore it.
-        let still = changed_fraction(&last, &next) < 0.0005;
-        let enough = match before.map(|b| changed_fraction(b, &next)) {
-            None => Duration::ZERO,
-            Some(changed) if changed >= 0.01 => Duration::ZERO,
-            Some(changed) if changed >= 0.0002 => SMALL_CHANGE,
-            Some(_) => REACTION,
-        };
-        if (still && waited >= enough) || waited >= LIMIT {
-            return Ok(next);
+        if changed_fraction(&last, &next) < 0.0005 || waited >= LIMIT {
+            let changed = before.map(|b| changed_fraction(b, &next));
+            let enough = match changed {
+                None => Duration::ZERO,
+                Some(changed) if changed >= LARGE_CHANGE => Duration::ZERO,
+                Some(changed) if changed >= NO_CHANGE => SMALL_CHANGE,
+                Some(_) => REACTION,
+            };
+            if waited >= enough.min(LIMIT) {
+                return Ok((next, changed));
+            }
         }
         last = next;
     }
@@ -500,7 +526,7 @@ pub async fn run_task(
     let mut turns: Vec<Turn> = Vec::new();
     let mut log: Vec<Value> = Vec::new();
     let mut note = "This is the current screen.".to_string();
-    let mut previous_shot: Option<RgbImage> = None;
+    let mut previous_shot: Option<Arc<RgbImage>> = None;
     let mut previous_actions: Vec<Action> = Vec::new();
     let mut previous_told: Option<String> = None;
     let mut questions = 0usize;
@@ -525,51 +551,50 @@ pub async fn run_task(
         if computer.platform() == "macos" && result.steps > 0 && computer.cursor() == Some((0, 0)) {
             break Outcome::Cancelled;
         }
-        let clock = Instant::now();
-        let visible =
-            previous_actions.iter().any(|a| !matches!(a, Action::Wait { .. } | Action::MouseMove { .. } | Action::AskUser { .. }));
-        let shot = match settled_screenshot(computer, previous_shot.as_ref().filter(|_| visible)) {
+        let mut clock = Instant::now();
+        let visible = previous_actions.iter().any(changes_screen);
+        let (shot, changed) = match settled_screenshot(computer, previous_shot.as_deref().filter(|_| visible)) {
             Ok(s) => s,
             Err(e) => break Outcome::Error(format!("screenshot failed: {e:#}")),
         };
-        if let Some(prev) = &previous_shot {
-            if visible && changed_fraction(prev, &shot) < 0.0002 {
-                note.push_str(" The screen looks the same as before your last action. A click that only places the cursor or focuses a field changes nothing visible, so that may be fine; otherwise the action had no effect.");
-            }
+        if changed.is_some_and(|changed| changed < NO_CHANGE) {
+            note.push_str(" The screen looks the same as before your last action. A click that only places the cursor or focuses a field changes nothing visible, so that may be fine; otherwise the action had no effect.");
         }
-        let settle_ms = clock.elapsed().as_millis() as u64;
-        let clock = Instant::now();
+        let settle_ms = lap(&mut clock);
         if let Some(dir) = &config.run_dir {
             let _ = shot.save(dir.join(format!("step_{:02}.png", result.steps)));
         }
-        let save_ms = clock.elapsed().as_millis() as u64;
-        let clock = Instant::now();
+        let save_ms = lap(&mut clock);
         let image_b64 = match encode_for_model(&shot, config.image_edge) {
             Ok(b) => b,
             Err(e) => break Outcome::Error(format!("encoding screenshot failed: {e:#}")),
         };
-        let smaller_b64 = match encode_for_history(&shot, config.image_edge, config.history_pixels) {
-            Ok(b) => b,
-            Err(e) => break Outcome::Error(format!("encoding screenshot failed: {e:#}")),
-        };
-        let encode_ms = clock.elapsed().as_millis() as u64;
+        let encode_ms = lap(&mut clock);
         let image_kb = image_b64.len() as u64 * 3 / 4 / 1024;
-        previous_shot = Some(shot);
+        let shot = Arc::new(shot);
+        previous_shot = Some(shot.clone());
         // The screenshot before this one is history now.
         if let Some(past) = turns.last_mut() {
             if let Some(smaller) = past.smaller_b64.take() {
                 past.image_b64 = smaller;
             }
         }
-        turns.push(Turn { image_b64, smaller_b64, note: std::mem::take(&mut note), reply: String::new() });
+        turns.push(Turn { image_b64, smaller_b64: None, note: std::mem::take(&mut note), reply: String::new() });
+        // The smaller copy is not needed until the next step, so it is made
+        // while the model thinks. If that fails, history keeps the full size.
+        let (edge, pixels) = (config.image_edge, config.history_pixels);
+        let smaller = (config.history_images > 1).then(|| tokio::task::spawn_blocking(move || encode_for_history(&shot, edge, pixels)));
 
-        let clock = Instant::now();
         let messages = build_messages(&system, task, &turns, config.history_images);
-        let completion = match llm.complete(&messages).await {
+        let completion = llm.complete(&messages).await;
+        if let Some(smaller) = smaller {
+            turns.last_mut().expect("just pushed").smaller_b64 = smaller.await.ok().and_then(Result::ok).flatten();
+        }
+        let completion = match completion {
             Ok(c) => c,
             Err(e) => break Outcome::Error(format!("model call failed: {e:#}")),
         };
-        let model_ms = clock.elapsed().as_millis() as u64;
+        let model_ms = lap(&mut clock);
         result.prompt_tokens += completion.prompt_tokens;
         result.completion_tokens += completion.completion_tokens;
         result.steps += 1;
@@ -615,7 +640,6 @@ pub async fn run_task(
                 // An unusable reply breaks a run of repeats: the turn before
                 // the next reply is this one, not a copy of it.
                 previous_told = None;
-                repeats = 0;
                 continue;
             }
         };
@@ -675,12 +699,12 @@ pub async fn run_task(
         // spot 38 times running through every warning. Keep one copy.
         // Only a turn that really is a copy goes, and never a question: its
         // note carries the user's answer.
-        if repeats >= 2 && turns.len() >= 2 && !batch.iter().any(|a| matches!(a, Action::AskUser { .. })) {
-            // The same calls, whatever the wording of the thought before them.
-            let calls = |turn: &Turn| turn.reply.find("<tool_call>").map(|at| turn.reply[at..].to_string());
-            if calls(&turns[turns.len() - 2]) == calls(&turns[turns.len() - 1]) {
-                turns.remove(turns.len() - 2);
-            }
+        if repeats >= 2
+            && turns.len() >= 2
+            && !batch.iter().any(|a| matches!(a, Action::AskUser { .. }))
+            && calls(&turns[turns.len() - 2].reply) == calls(&turns[turns.len() - 1].reply)
+        {
+            turns.remove(turns.len() - 2);
         }
         // A loop of two or three actions never repeats one back to back.
         let seen_before = recent.iter().filter(|past| **past == told).count();
@@ -689,7 +713,7 @@ pub async fn run_task(
             recent.remove(0);
         }
 
-        let clock = Instant::now();
+        clock = Instant::now();
         let mut ran: Vec<Action> = Vec::new();
         let mut failure: Option<String> = None;
         let mut cut_short = false;
@@ -780,24 +804,23 @@ pub async fn run_task(
             }
         }
 
-        entry["ms"]["act"] = json!(clock.elapsed().as_millis() as u64);
-        let clock = Instant::now();
+        entry["ms"]["act"] = json!(lap(&mut clock));
         if let (Some(dir), Some(seen)) = (&config.run_dir, &previous_shot) {
             if let Some(marked) = crate::marks::mark_actions(seen, &ran) {
                 let _ = marked.save(dir.join(format!("step_{:02}_actions.png", result.steps - 1)));
             }
         }
-        entry["ms"]["marks"] = json!(clock.elapsed().as_millis() as u64);
+        entry["ms"]["marks"] = json!(lap(&mut clock));
 
         note = if ran.len() > 1 { "This is the screen after your last actions." } else { "This is the screen after your last action." }
             .to_string();
         if let Some(failure) = &failure {
             entry["error"] = json!(failure);
             note = failure.clone();
-        } else if seen_before >= 3 && repeats < 2 {
-            note.push_str(" You are going round in circles: you have taken this exact action several times recently. The approach is not working; do something different (a menu, a dialog or a keyboard shortcut instead).");
         } else if repeats >= 2 {
             note.push_str(&format!(" You have now taken this same action {} times in a row. Do not take it again. If it was meant to place the cursor or focus a field, it has done that: carry on with the next step (typing, for example). Otherwise it is not working, so do something different.", repeats + 1));
+        } else if seen_before >= 3 {
+            note.push_str(" You are going round in circles: you have taken this exact action several times recently. The approach is not working; do something different (a menu, a dialog or a keyboard shortcut instead).");
         }
         if cut_short {
             note.push_str(&format!(
@@ -831,33 +854,6 @@ pub async fn run_task(
         let _ = std::fs::write(dir.join("trajectory.json"), serde_json::to_string_pretty(&summary).unwrap_or_default());
     }
     result
-}
-
-#[cfg(test)]
-mod history_tests {
-    use super::*;
-    use base64::Engine;
-
-    fn decoded_size(b64: &str) -> (u32, u32) {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
-        image::load_from_memory(&bytes).unwrap().to_rgb8().dimensions()
-    }
-
-    #[test]
-    fn history_screenshots_fit_the_pixel_budget() {
-        let shot = RgbImage::new(1920, 1080);
-        let small = encode_for_history(&shot, 0, 1350 * 28 * 28).unwrap().expect("smaller than 2880 wide");
-        let (w, h) = decoded_size(&small);
-        assert!(w * h <= 1350 * 28 * 28 + 2000 && w > 1300, "{w}x{h}");
-        assert_eq!(decoded_size(&encode_for_model(&shot, 0).unwrap()).0, 2880);
-    }
-
-    #[test]
-    fn history_keeps_full_size_when_the_budget_is_no_smaller() {
-        let shot = RgbImage::new(640, 360);
-        assert!(encode_for_history(&shot, 640, 1350 * 28 * 28).unwrap().is_none());
-        assert!(encode_for_history(&shot, 0, 0).unwrap().is_none());
-    }
 }
 
 #[cfg(test)]
@@ -1001,5 +997,27 @@ mod tests {
             *p = image::Rgb([200, 0, 0]);
         }
         assert_eq!(changed_fraction(&a, &b), 1.0);
+    }
+
+    fn decoded_size(b64: &str) -> (u32, u32) {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
+        image::load_from_memory(&bytes).unwrap().to_rgb8().dimensions()
+    }
+
+    #[test]
+    fn history_screenshots_fit_the_pixel_budget() {
+        let shot = RgbImage::new(1920, 1080);
+        let small = encode_for_history(&shot, 0, 1350 * 28 * 28).unwrap().expect("smaller than 2880 wide");
+        let (w, h) = decoded_size(&small);
+        assert!(w * h <= 1350 * 28 * 28 + 2000 && w > 1300, "{w}x{h}");
+        assert_eq!(decoded_size(&encode_for_model(&shot, 0).unwrap()).0, 2880);
+    }
+
+    #[test]
+    fn history_keeps_full_size_when_the_budget_is_no_smaller() {
+        let shot = RgbImage::new(640, 360);
+        assert!(encode_for_history(&shot, 640, 1350 * 28 * 28).unwrap().is_none());
+        assert!(encode_for_history(&shot, 0, 0).unwrap().is_none());
     }
 }

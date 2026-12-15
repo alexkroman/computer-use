@@ -13,6 +13,11 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 
+/// The AssemblyAI key, under either name it is commonly exported as.
+pub fn assemblyai_api_key() -> String {
+    std::env::var("ASSEMBLYAI_API_KEY").or_else(|_| std::env::var("ASSEMBLY_API_KEY")).unwrap_or_default()
+}
+
 #[derive(Debug, Clone)]
 pub struct SttConfig {
     pub url: String,
@@ -30,7 +35,7 @@ impl SttConfig {
     pub fn from_env() -> Self {
         Self {
             url: std::env::var("CUA_STT_URL").unwrap_or_else(|_| Self::DEFAULT_URL.to_string()),
-            api_key: std::env::var("ASSEMBLYAI_API_KEY").or_else(|_| std::env::var("ASSEMBLY_API_KEY")).unwrap_or_default(),
+            api_key: assemblyai_api_key(),
             model: std::env::var("CUA_STT_MODEL").unwrap_or_else(|_| Self::DEFAULT_MODEL.to_string()),
             sample_rate: 16_000,
         }

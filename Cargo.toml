@@ -23,14 +23,11 @@ cpal = "0.18"
 core-graphics = "0.25.0"
 core-foundation = "0.10"
 
+# Image resizing and PNG encoding run every step, partly as generic code
+# compiled in this crate; unoptimized they cost most of a second a screenshot.
 [profile.dev]
-opt-level = 1
-debug = 0
-
-# Image resizing and PNG encoding run every step; unoptimized they cost most
-# of a second per screenshot.
-[profile.dev.package."*"]
 opt-level = 3
+debug = 0
 
 [profile.release]
 debug = 0

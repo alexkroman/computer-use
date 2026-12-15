@@ -129,7 +129,11 @@ impl Llm {
                 last = anyhow!("OpenRouter {status}: {}", snippet(&text));
                 // 404 is how OpenRouter says none of the listed hosts is
                 // available right now.
-                let transient = matches!(status.as_u16(), 404 | 408 | 429) && !(status.as_u16() == 404 && self.config.providers.is_empty());
+                let transient = match status.as_u16() {
+                    404 => !self.config.providers.is_empty(),
+                    408 | 429 => true,
+                    _ => false,
+                };
                 if status.is_client_error() && !transient {
                     return Err(last);
                 }
@@ -161,7 +165,7 @@ impl Llm {
     }
 }
 
-fn snippet(text: &str) -> String {
+pub(crate) fn snippet(text: &str) -> String {
     text.chars().take(300).collect()
 }
 

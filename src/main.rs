@@ -3,6 +3,7 @@ use clap::{Parser, Subcommand};
 use cua::agent::{run_task, AgentConfig, Answer, AskUser, Outcome};
 use cua::llm::{Llm, LlmConfig};
 use cua::stt::SttConfig;
+use cua::tts::{Tts, TtsConfig};
 use cua::voice::{self, VoiceOptions};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -215,7 +216,12 @@ async fn main() -> Result<()> {
                 Some(path) => cua::audio::wav_source(path, true)?,
                 None => cua::audio::microphone()?,
             };
-            let options = VoiceOptions { wake_word: wake_word.clone(), speak: *speak, max_commands: wav.as_ref().map(|_| 1) };
+            let options = VoiceOptions {
+                wake_word: wake_word.clone(),
+                speak: *speak,
+                tts: std::sync::Arc::new(Tts::new(TtsConfig::from_env())?),
+                max_commands: wav.as_ref().map(|_| 1),
+            };
             voice::run(&llm, computer.as_mut(), stt, audio, &agent_config(&cli), options).await?;
         }
         Command::Transcribe { wav } => {
@@ -368,10 +374,10 @@ async fn doctor(cli: &Cli) -> Result<()> {
             Ok(format!("set, model {}", stt.model))
         },
     );
-    let tts = cua::tts::TtsConfig::from_env();
+    let tts = Tts::new(TtsConfig::from_env())?;
     check(
         "text-to-speech",
-        tts.synthesize("Ready.").await.map(|wav| format!("{} answered with {} KB of audio", tts.model, wav.len() / 1024)),
+        tts.synthesize("Ready.").await.map(|wav| format!("{} answered with {} KB of audio", tts.config.model, wav.len() / 1024)),
     );
     if !ok {
         std::process::exit(1);

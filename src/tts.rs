@@ -1,6 +1,8 @@
 //! Speech out: AssemblyAI streaming text-to-speech over its HTTP API
 //! (AssemblyAI-TTS-1.1), played through the system's audio player.
 
+use crate::llm::snippet;
+use crate::stt::assemblyai_api_key;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -23,7 +25,7 @@ impl TtsConfig {
     pub fn from_env() -> Self {
         Self {
             url: std::env::var("CUA_TTS_URL").unwrap_or_else(|_| Self::DEFAULT_URL.to_string()),
-            api_key: std::env::var("ASSEMBLYAI_API_KEY").or_else(|_| std::env::var("ASSEMBLY_API_KEY")).unwrap_or_default(),
+            api_key: assemblyai_api_key(),
             model: std::env::var("CUA_TTS_MODEL").unwrap_or_else(|_| Self::DEFAULT_MODEL.to_string()),
             voice: std::env::var("CUA_TTS_VOICE").ok().filter(|v| !v.trim().is_empty()),
         }
@@ -39,24 +41,36 @@ impl TtsConfig {
         }
         body
     }
+}
+
+/// The speech service with one HTTP connection kept open across utterances.
+pub struct Tts {
+    pub config: TtsConfig,
+    client: reqwest::Client,
+}
+
+impl Tts {
+    pub fn new(config: TtsConfig) -> Result<Self> {
+        Ok(Self { config, client: reqwest::Client::builder().timeout(Duration::from_secs(30)).build()? })
+    }
 
     /// The text as a WAV file.
     pub async fn synthesize(&self, text: &str) -> Result<Vec<u8>> {
-        if self.api_key.is_empty() {
+        if self.config.api_key.is_empty() {
             bail!("ASSEMBLYAI_API_KEY is not set");
         }
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?;
-        let response = client
-            .post(&self.url)
-            .header("Authorization", &self.api_key)
-            .json(&self.body(text))
+        let response = self
+            .client
+            .post(&self.config.url)
+            .header("Authorization", &self.config.api_key)
+            .json(&self.config.body(text))
             .send()
             .await
             .context("text-to-speech request failed")?;
         let status = response.status();
         let bytes = response.bytes().await.context("reading the speech audio")?;
         if !status.is_success() {
-            bail!("text-to-speech answered {status}: {}", String::from_utf8_lossy(&bytes).chars().take(300).collect::<String>());
+            bail!("text-to-speech answered {status}: {}", snippet(&String::from_utf8_lossy(&bytes)));
         }
         Ok(bytes.to_vec())
     }
@@ -68,34 +82,29 @@ impl TtsConfig {
             return;
         }
         let spoken = match self.synthesize(text).await {
-            Ok(wav) => play(wav).await,
+            Ok(wav) => play(&wav).await,
             Err(e) => Err(e),
         };
         if let Err(e) = spoken {
-            eprintln!("🔇 could not speak with {}: {e:#}", self.model);
+            eprintln!("🔇 could not speak with {}: {e:#}", self.config.model);
             if cfg!(target_os = "macos") {
-                let text = text.to_string();
-                let _ = tokio::task::spawn_blocking(move || std::process::Command::new("say").arg(text).status()).await;
+                let _ = tokio::process::Command::new("say").arg(text).status().await;
             }
         }
     }
 }
 
 /// Plays a WAV file with the system's player and waits for it to finish.
-async fn play(wav: Vec<u8>) -> Result<()> {
+async fn play(wav: &[u8]) -> Result<()> {
     let player = if cfg!(target_os = "macos") { "afplay" } else { "aplay" };
-    tokio::task::spawn_blocking(move || {
-        let path = std::env::temp_dir().join(format!("cua-speech-{}-{}.wav", std::process::id(), wav.len()));
-        std::fs::write(&path, &wav)?;
-        let status = std::process::Command::new(player).arg(&path).stderr(std::process::Stdio::null()).status();
-        let _ = std::fs::remove_file(&path);
-        let status = status.with_context(|| format!("running {player}"))?;
-        if !status.success() {
-            bail!("{player} could not play the audio");
-        }
-        Ok(())
-    })
-    .await?
+    let path = std::env::temp_dir().join(format!("cua-speech-{}-{}.wav", std::process::id(), wav.len()));
+    tokio::fs::write(&path, wav).await?;
+    let status = tokio::process::Command::new(player).arg(&path).stderr(std::process::Stdio::null()).status().await;
+    let _ = tokio::fs::remove_file(&path).await;
+    if !status.with_context(|| format!("running {player}"))?.success() {
+        bail!("{player} could not play the audio");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -126,8 +135,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_key_is_an_error_before_any_request() {
-        let mut tts = config(None);
-        tts.api_key.clear();
+        let mut config = config(None);
+        config.api_key.clear();
+        let tts = Tts::new(config).unwrap();
         assert!(tts.synthesize("hi").await.unwrap_err().to_string().contains("ASSEMBLYAI_API_KEY"));
     }
 }

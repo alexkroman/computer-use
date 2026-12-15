@@ -5,6 +5,7 @@ use crate::agent::{run_task, AgentConfig, Answer, AskUser, Outcome};
 use crate::computer::Computer;
 use crate::llm::Llm;
 use crate::stt::{self, SttConfig, SttEvent};
+use crate::tts::Tts;
 use anyhow::Result;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,6 +17,8 @@ pub struct VoiceOptions {
     pub wake_word: Option<String>,
     /// Speak the outcome aloud (AssemblyAI text-to-speech).
     pub speak: bool,
+    /// The voice that asks questions and, with `speak`, says outcomes.
+    pub tts: Arc<Tts>,
     /// Stop after this many commands (used by tests and file input).
     pub max_commands: Option<usize>,
 }
@@ -78,16 +81,17 @@ type Pending = Arc<Mutex<Option<(String, bool, oneshot::Sender<String>)>>>;
 /// Asks aloud and takes the next spoken turn as the answer.
 struct VoiceAsker {
     pending: Pending,
+    tts: Arc<Tts>,
 }
 
 impl AskUser for VoiceAsker {
     fn ask(&mut self, question: &str, secret: bool) -> Answer {
-        let (pending, question) = (self.pending.clone(), question.to_string());
+        let (pending, tts, question) = (self.pending.clone(), self.tts.clone(), question.to_string());
         Box::pin(async move {
             // Always aloud, whatever --speak says: the user may not be looking
             // at the terminal. Only listen once the question has been said, or
             // the microphone hears it and answers for them.
-            crate::tts::TtsConfig::from_env().say(&question).await;
+            tts.say(&question).await;
             eprintln!("🎙  Waiting for your answer (say \"stop\" to cancel).");
             let (tx, rx) = oneshot::channel();
             *pending.lock().expect("pending lock") = Some((question, secret, tx));
@@ -99,10 +103,10 @@ impl AskUser for VoiceAsker {
 }
 
 /// Says the outcome without holding up the next command.
-fn speak(enabled: bool, text: &str) {
-    if enabled {
-        let text = text.to_string();
-        tokio::spawn(async move { crate::tts::TtsConfig::from_env().say(&text).await });
+fn speak(options: &VoiceOptions, text: &str) {
+    if options.speak {
+        let (tts, text) = (options.tts.clone(), text.to_string());
+        tokio::spawn(async move { tts.say(&text).await });
     }
 }
 
@@ -189,7 +193,7 @@ pub async fn run(
     while let Some(command) = command_rx.recv().await {
         eprintln!("🗣  \"{command}\"");
         cancel.store(false, Ordering::Relaxed);
-        let mut asker = VoiceAsker { pending: pending.clone() };
+        let mut asker = VoiceAsker { pending: pending.clone(), tts: options.tts.clone() };
         let result = run_task(llm, computer, &command, agent_config, &cancel, &mut asker).await;
         let summary = match &result.outcome {
             Outcome::Done { answer: Some(answer) } => format!("Done. {answer}"),
@@ -201,7 +205,7 @@ pub async fn run(
             Outcome::Error(e) => format!("Something went wrong: {e}"),
         };
         eprintln!("✔  {summary} ({} steps, {:.0}s)", result.steps, result.seconds);
-        speak(options.speak, &summary);
+        speak(&options, &summary);
         done.push((command, result.outcome));
         busy.store(false, Ordering::Relaxed);
         if options.max_commands.is_some_and(|max| done.len() >= max) {
