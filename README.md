@@ -167,7 +167,7 @@ Latest results with `qwen/qwen3.8-27b` (single runs unless noted):
 | Original 96 short tasks, two passes | 188 / 192 (97.9%) |
 | 34 new single-app tasks (Impress, GIMP, VLC, VS Code) | 32 / 34 (94.1%) |
 | 27 cross-app tasks | 27 / 27 (100%) |
-| 23 long tasks | 15 passed, 2 failed, 6 not scored (API credit ran out mid-run) |
+| 23 long tasks | 16 done correctly (one was marked wrong by a checker, since fixed), 1 failed, 6 not scored (API credit ran out mid-run) |
 | Click accuracy, mock screens at 1080p and 720p | 94.7% |
 | Click accuracy, mock screens at 2.5K to 4K, full-size image | 86.5% |
 | Click accuracy, real windows | 83.4% (icons 69%, declining absent targets 46%) |
