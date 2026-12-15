@@ -477,6 +477,7 @@ pub async fn run_task(
         if computer.platform() == "macos" && result.steps > 0 && computer.cursor() == Some((0, 0)) {
             break Outcome::Cancelled;
         }
+        let clock = Instant::now();
         let shot = match settled_screenshot(computer) {
             Ok(s) => s,
             Err(e) => break Outcome::Error(format!("screenshot failed: {e:#}")),
@@ -487,21 +488,29 @@ pub async fn run_task(
                 note.push_str(" The screen did not change after your last action; it may have had no effect.");
             }
         }
+        let settle_ms = clock.elapsed().as_millis() as u64;
+        let clock = Instant::now();
         if let Some(dir) = &config.run_dir {
             let _ = shot.save(dir.join(format!("step_{:02}.png", result.steps)));
         }
+        let save_ms = clock.elapsed().as_millis() as u64;
+        let clock = Instant::now();
         let image_b64 = match encode_for_model(&shot, config.image_edge) {
             Ok(b) => b,
             Err(e) => break Outcome::Error(format!("encoding screenshot failed: {e:#}")),
         };
+        let encode_ms = clock.elapsed().as_millis() as u64;
+        let image_kb = image_b64.len() as u64 * 3 / 4 / 1024;
         previous_shot = Some(shot);
         turns.push(Turn { image_b64, note: std::mem::take(&mut note), reply: String::new() });
 
+        let clock = Instant::now();
         let messages = build_messages(&system, task, &turns, config.history_images);
         let completion = match llm.complete(&messages).await {
             Ok(c) => c,
             Err(e) => break Outcome::Error(format!("model call failed: {e:#}")),
         };
+        let model_ms = clock.elapsed().as_millis() as u64;
         result.prompt_tokens += completion.prompt_tokens;
         result.completion_tokens += completion.completion_tokens;
         result.steps += 1;
@@ -519,6 +528,10 @@ pub async fn run_task(
             "thought": decision.thought,
             "call": decision.call_json,
             "provider": completion.provider,
+            // Where the step's time went, to keep the loop honest about speed.
+            "ms": {"settle": settle_ms, "save": save_ms, "encode": encode_ms, "model": model_ms},
+            "image_kb": image_kb,
+            "tokens": [completion.prompt_tokens, completion.completion_tokens],
         });
 
         let action = match decision.action {
@@ -598,6 +611,7 @@ pub async fn run_task(
             recent.remove(0);
         }
 
+        let clock = Instant::now();
         let mut ran: Vec<Action> = Vec::new();
         let mut failure: Option<String> = None;
         let mut cut_short = false;
@@ -684,11 +698,14 @@ pub async fn run_task(
             }
         }
 
+        entry["ms"]["act"] = json!(clock.elapsed().as_millis() as u64);
+        let clock = Instant::now();
         if let (Some(dir), Some(seen)) = (&config.run_dir, &previous_shot) {
             if let Some(marked) = crate::marks::mark_actions(seen, &ran) {
                 let _ = marked.save(dir.join(format!("step_{:02}_actions.png", result.steps - 1)));
             }
         }
+        entry["ms"]["marks"] = json!(clock.elapsed().as_millis() as u64);
 
         note = if ran.len() > 1 { "This is the screen after your last actions." } else { "This is the screen after your last action." }.to_string();
         if let Some(failure) = &failure {
