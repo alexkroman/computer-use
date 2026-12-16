@@ -217,6 +217,9 @@ fn render_call(call: &Value, tags: bool) -> String {
     text
 }
 
+/// How much of a runaway reply is kept in the history.
+const RUNAWAY_KEPT: usize = 300;
+
 fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize, code: bool, call_tags: bool) -> String {
     let home_note = match home {
         Some(home) => {
@@ -725,7 +728,7 @@ pub async fn run_task(
         // The model answers the same way to the same input, and a loop makes
         // each step's input the same as the last. Once it is repeating
         // itself, let it answer differently.
-        let temperature = if repeats >= 2 { 0.7 } else { llm.config.temperature };
+        let temperature = if repeats >= 2 || bad_replies > 0 { 0.7 } else { llm.config.temperature };
         let first_changed = before.as_deref().map(|b| changed_fraction(b, &first));
         let encoding = Instant::now();
         match turn_for(&first, first_changed, &step_note, config.image_edge) {
@@ -840,10 +843,23 @@ pub async fn run_task(
                 } else if decision.call_json.is_null() {
                     turn.reply = completion.content.clone();
                 }
+                // A reply that ran to the length limit without a call is the
+                // model repeating a phrase until it is cut off. Shown back
+                // whole, it is two thousand tokens of that phrase, and the
+                // next reply continues it.
+                let ran_on = decision.call_json.is_null() && completion.completion_tokens >= u64::from(llm.config.max_tokens);
+                if ran_on {
+                    let kept: String = completion.content.chars().take(RUNAWAY_KEPT).collect();
+                    turn.reply = format!("{kept} … (cut off)");
+                }
                 if bad_replies >= 3 {
                     break 'steps Outcome::Error(format!("the model kept sending unusable actions: {problem}"));
                 }
-                note = format!("Your last reply could not be used: {problem}. Reply with a Thought line and a <tool_call>.");
+                note = if ran_on {
+                    "Your last reply repeated itself until it was cut off, before any <tool_call>. Reply with a Thought of a few sentences and one <tool_call>. If you were writing something long to type, make it much shorter or do the job another way.".to_string()
+                } else {
+                    format!("Your last reply could not be used: {problem}. Reply with a Thought line and a <tool_call>.")
+                };
                 previous_actions.clear();
                 // An unusable reply breaks a run of repeats: the turn before
                 // the next reply is this one, not a copy of it.

@@ -200,6 +200,11 @@ Things that turned out to matter:
   unchanged screen (it fired in one run of 68, which failed anyway). A check
   that the label under a click matched what the model said it was clicking
   needed an OCR dependency and was dropped with it.
+- **Runaway replies.** Asked to type a long script, the model sometimes
+  repeats one phrase until the reply hits its length limit, with no action in
+  it. Shown that reply back whole, it carried on from where it stopped. Such a
+  reply is now cut to its first 300 characters in the history, the model is
+  told what happened, and the next call runs at a higher temperature.
 - **Knowing when to quit.** Told only "say so if a task is impossible", it
   spent every step trying to force impossible tasks through (once by
   installing Bluetooth packages as root). It is now told to judge feasibility
@@ -295,12 +300,19 @@ question before believing it, and run nothing else on the machine meanwhile.
 
 The open-ended tasks, a few attempts each:
 
-| Task                               | Passed | What happened                                                                      |
-| ---------------------------------- | ------ | ---------------------------------------------------------------------------------- |
-| Draw a clock showing three o'clock | 4 of 6 | Never draws with the mouse: it opens GIMP's Script-Fu console and types Scheme     |
-| Draw a clock showing ten past ten  | 0 of 2 | Same approach; it cannot find a way to script a slanted line and runs out of steps |
-| 2048: reach a 64 tile (100 steps)  | 2 of 2 | 38 and 47 steps; reads the board and makes one reasoned move per look              |
-| 2048: reach a 256 tile (250 steps) | 1 of 2 | 176 steps for the pass; the other run was at 128 when its steps ran out            |
+| Task                               | Passed  | What happened                                                                  |
+| ---------------------------------- | ------- | ------------------------------------------------------------------------------ |
+| Draw a clock showing three o'clock | 7 of 11 | Never draws with the mouse: it opens GIMP's Script-Fu console and types Scheme |
+| Draw a clock showing ten past ten  | 0 of 7  | Same approach; it rarely finds a way to script a slanted line                  |
+| 2048: reach a 64 tile (100 steps)  | 2 of 2  | 38 and 47 steps; reads the board and makes one reasoned move per look          |
+| 2048: reach a 256 tile (250 steps) | 1 of 2  | 176 steps for the pass; the other run was at 128 when its steps ran out        |
+
+On the clock, two things were tried on five attempts each and neither
+helped: a prompt rule to draw with the mouse rather than a script (1 of 5 and
+0 of 5, against 3 of 5 and 0 of 5 without it), and reasoning set to low (3 of
+5 and 0 of 5, at 4.2 s a model call instead of 1.7 s). In 5 of those 40 runs
+the model drew the right clock, one of them at ten past ten, and then saved
+it from a script to the home folder instead of Pictures, a path it made up.
 
 Click accuracy, measured before the move to CoreWeave: 94.7% on mock screens
 at 1080p and 720p, 86.5% on mock screens at 2.5K to 4K, and 86% on real
