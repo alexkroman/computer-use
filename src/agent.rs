@@ -45,6 +45,9 @@ pub struct AgentConfig {
     pub early_call: bool,
     /// Whether the model may run shell scripts.
     pub code: CodeMode,
+    /// Ask for calls as one tag a parameter (`CUA_CALL_FORMAT=tags`), the
+    /// form Qwen4 writes, instead of as JSON.
+    pub call_tags: bool,
 }
 
 impl Default for AgentConfig {
@@ -63,6 +66,7 @@ impl Default for AgentConfig {
             max_actions: from_env("CUA_MAX_ACTIONS", 5).max(1) as usize,
             early_call: from_env("CUA_EARLY_CALL", 1) != 0,
             code: CodeMode::from_env(),
+            call_tags: std::env::var("CUA_CALL_FORMAT").is_ok_and(|v| v.trim().eq_ignore_ascii_case("tags")),
         }
     }
 }
@@ -198,7 +202,22 @@ struct Turn {
     reply: String,
 }
 
-fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize, code: bool) -> String {
+/// A call as it is written back into history, in the form the model was
+/// asked to use.
+fn render_call(call: &Value, tags: bool) -> String {
+    if !tags {
+        return format!("<tool_call>\n{}\n</tool_call>", json!({"name": "computer_use", "arguments": call}));
+    }
+    let mut text = String::from("<tool_call>\n<function=computer_use>\n");
+    for (name, value) in call.as_object().into_iter().flatten() {
+        let value = value.as_str().map_or_else(|| value.to_string(), str::to_string);
+        text.push_str(&format!("<parameter={name}>\n{value}\n</parameter>\n"));
+    }
+    text.push_str("</function>\n</tool_call>");
+    text
+}
+
+fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize, code: bool, call_tags: bool) -> String {
     let home_note = match home {
         Some(home) => {
             format!(" The user's home folder is {home}; folders such as Documents, Downloads, Desktop and Pictures are inside it.")
@@ -242,7 +261,7 @@ fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize, code: b
     };
     let reply_rule = "Every turn, reply with one line starting with \"Thought:\" that says what the screenshot shows and what you will do next, followed by exactly one <tool_call>.";
     let next_rule = if max_actions > 1 {
-        format!("\n- To save time, keyboard actions that follow from this screenshot can ride along in the same call: give the first action as usual and up to {} type, key or wait actions, in order, in `next`. Good uses: clicking a field and then typing into it, typing and then pressing Return, a shortcut and then typing. When you click into a text field you can see, put what you will type (and a Return, if needed) in that click's `next` rather than waiting a turn. `next` itself holds only keyboard actions: a further click, drag or scroll needs a new call, after you have seen the screen. Leave `next` out when the first action will open a menu, dialog, page or application you have not seen yet. Example, searching from a visible search box:\n<tool_call>\n{{\"name\": \"computer_use\", \"arguments\": {{\"action\": \"left_click\", \"coordinate\": [500, 80], \"next\": [{{\"action\": \"type\", \"text\": \"flights to Lisbon\"}}, {{\"action\": \"key\", \"keys\": [\"Return\"]}}]}}}}\n</tool_call>", max_actions - 1)
+        format!("\n- To save time, keyboard actions that follow from this screenshot can ride along in the same call: give the first action as usual and up to {} type, key or wait actions, in order, in `next`. Good uses: clicking a field and then typing into it, typing and then pressing Return, a shortcut and then typing. When you click into a text field you can see, put what you will type (and a Return, if needed) in that click's `next` rather than waiting a turn. `next` itself holds only keyboard actions: a further click, drag or scroll needs a new call, after you have seen the screen. Leave `next` out when the first action will open a menu, dialog, page or application you have not seen yet. Example, searching from a visible search box:\n{}", max_actions - 1, render_call(&json!({"action": "left_click", "coordinate": [500, 80], "next": [{"action": "type", "text": "flights to Lisbon"}, {"action": "key", "keys": ["Return"]}]}), call_tags))
     } else {
         String::new()
     };
@@ -252,6 +271,11 @@ fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize, code: b
         Value::Null
     };
     let mut tool = tool;
+    let call_rule = if call_tags {
+        "For each function call, give the function name and each argument in this XML format, a list or number written as JSON:\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nvalue_2\n</parameter>\n</function>\n</tool_call>"
+    } else {
+        "For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>"
+    };
     let code_rule = if code {
         let shell = if platform == "macos" { "zsh-compatible sh on macOS" } else { "sh on Linux, with python3 available" };
         tool["function"]["parameters"]["properties"]["action"]["enum"]
@@ -275,8 +299,7 @@ fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize, code: b
         "You are an agent that completes tasks on a computer by looking at screenshots and using the mouse and keyboard.\n\n\
 # Tools\n\nYou may call one function per turn to act on the computer.\n\n\
 You are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{tool}\n</tools>\n\n\
-For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n\
-<tool_call>\n{{\"name\": <function-name>, \"arguments\": <args-json-object>}}\n</tool_call>\n\n\
+{call_rule}\n\n\
 # How to work\n\n\
 - {platform_notes}{home_note}\n\
 - {reply_rule}{next_rule}\n\
@@ -578,7 +601,12 @@ pub async fn first_action(llm: &Llm, shot: &RgbImage, platform: &str, task: &str
         note: "This is the current screen.".to_string(),
         reply: String::new(),
     };
-    let messages = build_messages(&system_prompt(platform, None, AgentConfig::default().max_actions, false), task, &[turn], 1);
+    let messages = build_messages(
+        &system_prompt(platform, None, AgentConfig::default().max_actions, false, AgentConfig::default().call_tags),
+        task,
+        &[turn],
+        1,
+    );
     Ok(decide(&llm.complete(&messages).await?))
 }
 
@@ -644,7 +672,8 @@ pub async fn run_task(
 ) -> RunResult {
     let started = Instant::now();
     let mut result = RunResult { outcome: Outcome::MaxSteps, steps: 0, seconds: 0.0, prompt_tokens: 0, completion_tokens: 0 };
-    let system = system_prompt(computer.platform(), config.home.as_deref(), config.max_actions, config.code != CodeMode::Off);
+    let system =
+        system_prompt(computer.platform(), config.home.as_deref(), config.max_actions, config.code != CodeMode::Off, config.call_tags);
     let mut turns: Vec<Turn> = Vec::new();
     let mut log: Vec<Value> = Vec::new();
     let mut note = "This is the current screen.".to_string();
@@ -779,7 +808,7 @@ pub async fn run_task(
         let turn = turns.last_mut().expect("just pushed");
         turn.reply = format!("Thought: {}", decision.thought);
         for call in std::iter::once(&decision.call_json).chain(decision.more.iter().map(|(call, _)| call)) {
-            turn.reply.push_str(&format!("\n<tool_call>\n{}\n</tool_call>", json!({"name": "computer_use", "arguments": call})));
+            turn.reply.push_str(&format!("\n{}", render_call(call, config.call_tags)));
         }
         if config.verbose {
             eprintln!("  [{:>2}] {}", result.steps, decision.thought.replace('\n', " "));
@@ -1227,8 +1256,8 @@ mod tests {
 
     #[test]
     fn scripts_are_offered_only_when_allowed() {
-        assert!(!system_prompt("linux", None, 5, false).contains("run_code"));
-        let with = system_prompt("linux", None, 5, true);
+        assert!(!system_prompt("linux", None, 5, false, false).contains("run_code"));
+        let with = system_prompt("linux", None, 5, true, false);
         assert!(with.contains("\"run_code\"") && with.contains("`run_code`: Run the shell script"));
     }
 
@@ -1238,6 +1267,15 @@ mod tests {
         let shown = clip_output(&long);
         assert!(shown.starts_with("start") && shown.ends_with("end") && shown.chars().count() < CODE_OUTPUT + 100);
         assert_eq!(clip_output("short"), "short");
+    }
+
+    #[test]
+    fn a_call_written_as_tags_reads_back_the_same() {
+        let call = json!({"action": "left_click", "coordinate": [500, 80], "next": [{"action": "type", "text": "hi"}]});
+        let completion = crate::llm::Completion { content: format!("Thought: go.\n{}", render_call(&call, true)), ..Default::default() };
+        assert_eq!(decide(&completion).call_json, call);
+        assert!(system_prompt("linux", None, 5, false, true).contains("<function=computer_use>"));
+        assert!(!system_prompt("linux", None, 5, false, false).contains("<function="));
     }
 
     #[test]

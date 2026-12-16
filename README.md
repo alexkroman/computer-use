@@ -278,8 +278,8 @@ Latest full run with `qwen/qwen3.8-27b` on CoreWeave, one attempt per task, a
 tasks, two Impress tasks and one that crosses apps; only one ran out of
 steps.
 
-Seven full runs on successive versions of the loop scored between 160 and
-167, and the tasks that fail differ from run to run: many of the long ones
+Eight full runs on successive versions of the loop scored between 160 and
+167 (the latest, on the shared input code, 163), and the tasks that fail differ from run to run: many of the long ones
 pass on one attempt and fail on the next. So a difference of a few tasks
 between two single runs is noise; use `--repeat` on the tasks in question
 before believing it.
@@ -293,7 +293,8 @@ Two other models have been tried through the same prompt.
 click targets on its best host (Alibaba; 21 on Modal, 10 on Makora) and
 passed 6 of the ten-task sample. It writes its calls as
 `<function=…><parameter=…>` tags, which the parser now reads, and several
-hosts strip the call out of the reply altogether.
+hosts strip the call out of the reply altogether. Asked for that format
+(`CUA_CALL_FORMAT=tags`) it hit 29 of 40; Qwen 3.8 scores 39 either way.
 `xiaomi/mimo-v2.6-pro-ultraspeed` hit 1 of 40 real-window click targets
 (Qwen: 39 of 40) and passed 2 of a ten-task sample (Qwen: 10 of 10). It does
 not answer on the 0–1000 grid this prompt asks for, so that is a result
@@ -346,22 +347,23 @@ Useful while changing the agent:
 
 ## Configuration
 
-| Variable               | Default                                          |
-| ---------------------- | ------------------------------------------------ |
-| `OPENROUTER_API_KEY`   | required                                         |
-| `ASSEMBLYAI_API_KEY`   | required for `voice`                             |
-| `CUA_MODEL`            | `qwen/qwen3.8-27b`                               |
-| `CUA_PROVIDERS`        | `coreweave`; empty lets OpenRouter choose        |
-| `CUA_IGNORE_PROVIDERS` | `cerebras`                                       |
-| `CUA_REASONING`        | `none` (`low`, `medium`, `high`)                 |
-| `CUA_IMAGE_EDGE`       | `0`: screen size, between 2880 and 3840          |
-| `CUA_HISTORY_IMAGES`   | `3`                                              |
-| `CUA_HISTORY_PIXELS`   | `1058400` for older screenshots; `0` keeps size  |
-| `CUA_EARLY_CALL`       | `1`: ask the model before the screen has settled |
-| `CUA_MAX_ACTIONS`      | `5` actions per reply; `1` turns chaining off    |
-| `CUA_CODE`             | unset: no scripts; `ask` or `on` (see above)     |
-| `CUA_STT_MODEL`        | `assemblyai-stt-3-7-realtime-agent`              |
-| `CUA_STT_URL`          | `wss://streaming.assemblyai.com/v3/ws`           |
-| `CUA_TTS_MODEL`        | `assemblyai-tts-1-1`                             |
-| `CUA_TTS_VOICE`        | the language's default voice                     |
-| `CUA_TTS_URL`          | `https://tts.us.assemblyai.com/v1/speech`        |
+| Variable               | Default                                           |
+| ---------------------- | ------------------------------------------------- |
+| `OPENROUTER_API_KEY`   | required                                          |
+| `ASSEMBLYAI_API_KEY`   | required for `voice`                              |
+| `CUA_MODEL`            | `qwen/qwen3.8-27b`                                |
+| `CUA_PROVIDERS`        | `coreweave`; empty lets OpenRouter choose         |
+| `CUA_IGNORE_PROVIDERS` | `cerebras`                                        |
+| `CUA_REASONING`        | `none` (`low`, `medium`, `high`)                  |
+| `CUA_IMAGE_EDGE`       | `0`: screen size, between 2880 and 3840           |
+| `CUA_HISTORY_IMAGES`   | `3`                                               |
+| `CUA_HISTORY_PIXELS`   | `1058400` for older screenshots; `0` keeps size   |
+| `CUA_EARLY_CALL`       | `1`: ask the model before the screen has settled  |
+| `CUA_MAX_ACTIONS`      | `5` actions per reply; `1` turns chaining off     |
+| `CUA_CALL_FORMAT`      | unset: calls as JSON; `tags`: one tag a parameter |
+| `CUA_CODE`             | unset: no scripts; `ask` or `on` (see above)      |
+| `CUA_STT_MODEL`        | `assemblyai-stt-3-7-realtime-agent`               |
+| `CUA_STT_URL`          | `wss://streaming.assemblyai.com/v3/ws`            |
+| `CUA_TTS_MODEL`        | `assemblyai-tts-1-1`                              |
+| `CUA_TTS_VOICE`        | the language's default voice                      |
+| `CUA_TTS_URL`          | `https://tts.us.assemblyai.com/v1/speech`         |
