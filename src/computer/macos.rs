@@ -93,6 +93,30 @@ pub fn request_screen_recording() -> bool {
     core_graphics::access::ScreenCaptureAccess.request()
 }
 
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    static kAXTrustedCheckOptionPrompt: core_foundation::string::CFStringRef;
+    fn AXIsProcessTrustedWithOptions(options: core_foundation::dictionary::CFDictionaryRef) -> u8;
+}
+
+/// Whether macOS lets this process send mouse and keyboard events. Without it
+/// the events are dropped without any error. With `prompt`, macOS also shows
+/// its dialog pointing at the Accessibility settings, if access is not granted.
+pub fn accessibility_allowed(prompt: bool) -> bool {
+    use core_foundation::base::TCFType;
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::string::CFString;
+
+    // SAFETY: the key is a constant CFString exported by ApplicationServices,
+    // and the dictionary stays alive for the duration of the call.
+    unsafe {
+        let key = CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt);
+        let options = CFDictionary::from_CFType_pairs(&[(key, CFBoolean::from(prompt))]);
+        AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef()) != 0
+    }
+}
+
 impl Drop for MacComputer {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.shot_path);

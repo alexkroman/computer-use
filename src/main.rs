@@ -18,9 +18,10 @@ struct Cli {
     /// Reasoning effort: none, low, medium or high.
     #[arg(long, global = true, env = "CUA_REASONING", default_value = "none")]
     reasoning: String,
-    /// Most actions the agent may take on one task.
-    #[arg(long, global = true, default_value_t = 30)]
-    max_steps: usize,
+    /// Most actions the agent may take on one task. Defaults to 150 for
+    /// `run` and `voice`, and 30 for the benchmark, whose scores use that limit.
+    #[arg(long, global = true)]
+    max_steps: Option<usize>,
     /// Directory for screenshots and trajectories.
     #[arg(long, global = true)]
     out: Option<PathBuf>,
@@ -126,8 +127,15 @@ fn llm_from(cli: &Cli) -> Result<Llm> {
     Llm::new(config)
 }
 
+/// Step limit for a task someone asked for in person: room for long jobs,
+/// since they can stop it at any time.
+const INTERACTIVE_MAX_STEPS: usize = 150;
+/// Step limit for benchmark tasks; the recorded scores were measured with it.
+#[cfg(target_os = "linux")]
+const BENCH_MAX_STEPS: usize = 30;
+
 fn agent_config(cli: &Cli) -> AgentConfig {
-    AgentConfig { max_steps: cli.max_steps, run_dir: cli.out.clone(), ..AgentConfig::default() }
+    AgentConfig { max_steps: cli.max_steps.unwrap_or(INTERACTIVE_MAX_STEPS), run_dir: cli.out.clone(), ..AgentConfig::default() }
 }
 
 /// Asks the agent's questions on the terminal; an empty line or end of
@@ -284,7 +292,7 @@ async fn main() -> Result<()> {
                 slot: *slot,
                 out_dir: cli.out.clone().context("--out is required")?,
                 fixtures: fixtures.clone(),
-                max_steps: cli.max_steps,
+                max_steps: cli.max_steps.unwrap_or(BENCH_MAX_STEPS),
                 screen: parse_screen(screen)?,
                 verbose: !*quiet,
             };
@@ -356,6 +364,15 @@ async fn doctor(cli: &Cli) -> Result<()> {
                     Err(anyhow::anyhow!("not granted, so screenshots show only the wallpaper. Allow this terminal in System Settings › Privacy & Security › Screen & System Audio Recording, then restart it."))
                 },
             );
+            #[cfg(target_os = "macos")]
+            check(
+                "accessibility permission",
+                if cua::computer::macos::accessibility_allowed(true) {
+                    Ok("granted".into())
+                } else {
+                    Err(anyhow::anyhow!("not granted, so mouse and keyboard events are silently dropped. Allow this terminal in System Settings › Privacy & Security › Accessibility, then restart it."))
+                },
+            );
             check("pointer control", pointer_round_trip(computer.as_mut()));
         }
         Err(e) => check("input control", Err(e)),
@@ -415,7 +432,8 @@ async fn bench_all(cli: &Cli, tasks_dir: &std::path::Path, filter: Option<&str>,
     let mut workers = Vec::new();
     for slot in 0..jobs.max(1) {
         let (queue, exe, out_root, fixtures) = (queue.clone(), exe.clone(), out_root.clone(), fixtures.clone());
-        let (model, reasoning, max_steps, screen) = (cli.model.clone(), cli.reasoning.clone(), cli.max_steps, screen.to_string());
+        let (model, reasoning, max_steps, screen) =
+            (cli.model.clone(), cli.reasoning.clone(), cli.max_steps.unwrap_or(BENCH_MAX_STEPS), screen.to_string());
         workers.push(tokio::spawn(async move {
             let mut results: Vec<TaskResult> = Vec::new();
             loop {
