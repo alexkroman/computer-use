@@ -19,7 +19,7 @@ is what macOS grants the permissions to.
 
 | Claim                                                   | Checked how                                                                     |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| The agent completes tasks                               | 170 tasks on Linux (X11), every run; see [The benchmark](#the-benchmark)        |
+| The agent completes tasks                               | 174 tasks on Linux (X11); see [The benchmark](#the-benchmark)                   |
 | Clicks land where the model points                      | 1,162 click targets on Linux screenshots; see [Click accuracy](#click-accuracy) |
 | Mouse, keyboard and screenshots work on a Mac           | `tests/mac_input.rs`, on GitHub's macOS runner in CI and by hand on a real Mac  |
 | Speech-to-text protocol                                 | `tests/stt_stream.rs` against a local server speaking the v3 protocol           |
@@ -111,9 +111,9 @@ recent history → the model replies with one action (click, type, key, scroll,
 drag, open an app, ask the user, or finish), optionally followed by keyboard
 actions → perform them → wait for the screen to settle.
 
-A step takes about 3.2 seconds, nearly all of it the model's 2.4 s (measured
-over all 170 benchmark tasks; each run's `trajectory.json` records where every
-step's time went).
+A step takes about 3.1 seconds: 1.7 s waiting for the screen to settle, 1.1 s
+for the model, 0.3 s performing the action (measured over a full benchmark
+run; each run's `trajectory.json` records where every step's time went).
 
 Things that turned out to matter:
 
@@ -181,7 +181,7 @@ Things that turned out to matter:
   by part of its title (`wmctrl` on Linux, System Events on a Mac), instead
   of `open_app`, which can start a second copy. It made no measurable
   difference to the score (61 of 64 multi-app runs against 60 of 63) and
-  worked every time it was used.
+  worked every time it was used. The Mac side has not been run on a Mac.
 - **Running scripts.** With `CUA_CODE=on` the model also gets `run_code`: a
   shell script whose output comes back as text. It is **off by default**,
   because a script can do anything your account can; `CUA_CODE=ask` shows
@@ -191,7 +191,15 @@ Things that turned out to matter:
 - **Tried and removed.** A notebook the model could write to and always see:
   it wrote to it in at most 4 of 45 runs, and the score was no better (34 and
   37 of 46 against 41). Its Thought lines are kept for the whole task
-  already.
+  already. Three ideas from the agents at the top of the OSWorld leaderboard,
+  each measured on the long and impossible tasks, twice each: a list of the
+  task's end states that the model checks before finishing (58 of 68, the
+  same as without it), notes on each application's pitfalls (52 against 55 in
+  a run that shared the machine with other work, so weak evidence, but no
+  sign of a gain), and refusing an action taken for the fifth time on an
+  unchanged screen (it fired in one run of 68, which failed anyway). A check
+  that the label under a click matched what the model said it was clicking
+  needed an OCR dependency and was dropped with it.
 - **Knowing when to quit.** Told only "say so if a task is impossible", it
   spent every step trying to force impossible tasks through (once by
   installing Bluetooth packages as root). It is now told to judge feasibility
@@ -209,17 +217,31 @@ an empty home directory, run as an unprivileged user, so a task takes seconds
 to set up.
 
 It is **not** OSWorld, and scores here are not comparable with the OSWorld
-leaderboard. All 170 tasks were written for this suite. They cover LibreOffice
+leaderboard. All 174 tasks were written for this suite. They cover LibreOffice
 Calc, Writer and Impress, Chromium on a local site, GIMP, VLC, VS Code, a
 terminal and file manager, a text editor, and work that crosses several of
-these. 23 of them (`long-*`) carry several requirements each, all checked.
+these. 23 of them (`long-*`) carry several requirements each, all checked, and
+22 (`infeasible-*`) cannot be done and pass only when the agent says so.
+
+Four are open-ended rather than clerical:
+
+- **Draw a clock in GIMP** (`gimp/draw-clock`, `draw-clock-ten-past-ten`). The
+  checker reads the saved image: a closed ring, two hands of different length
+  leaving one centre, and the time they show. Two hands within 15° of each
+  other read as one, so it cannot check times such as five past one.
+- **Play 2048 in the browser** (`chrome/play-2048-to-64`, `-to-256`). The local
+  site serves the original game (Gabriele Cirulli's, MIT; see
+  `tasks/fixtures/site/2048/`) with one added script that reports the score
+  and highest tile to the local server after each move. A game is one move a
+  step, so these tasks set their own step limit (`max_steps` in the task
+  file: 100 and 250) instead of the run's.
 
 ```bash
 scripts/setup-linux.sh        # Ubuntu 24.04: desktop apps and tools
 ```
 
 ```bash
-cargo build && ./target/debug/cua bench --jobs 6 --screen 1920x1080
+cargo build && ./target/debug/cua bench --jobs 5 --screen 1920x1080
 ```
 
 ```bash
@@ -256,33 +278,29 @@ The set has two parts, both made here:
 Some items ask for a control that is not on the screen; the right answer is
 to decline.
 
-## How the evals relate to public benchmarks
-
-`evals/reference/profile.py` reads the task and annotation files of OSWorld,
-OSWorld-G, ScreenSpot-v2, ScreenSpot-Pro, macOSWorld and WindowsAgentArena
-(cloned separately; none of it is stored here) and records their shape:
-which apps, how long the instructions are, how small the targets are, what
-kind of evidence a task is judged on. `check_alignment.py` compares this
-suite with that profile. **No public benchmark item is run**: they shape the
-suite, they are not the suite.
-
-What that does and does not establish: the suite now has a similar mix of
-apps, checkers, target sizes and instruction styles. It does not establish
-that scores move together. That needs several models with published scores
-run on this suite, which has not been done, and the short tasks here are
-easier than OSWorld's (see the numbers below).
+## Results
 
 Latest full run with `qwen/qwen3.8-27b` on CoreWeave, one attempt per task, a
-1920×1080 screen, at most 40 steps, five tasks at a time: **165 of 170
-(97.1%)** in 20 minutes, 3.15 s a step. The five failures were two Calc
-tasks, two Impress tasks and one that crosses apps; only one ran out of
-steps.
+1920×1080 screen, at most 40 steps, five tasks at a time: **163 of 170
+(95.9%)**, 3.1 s a step. It predates the four open-ended tasks. Six of the
+seven failures were long tasks (two in VS Code, two across apps, one each in
+Impress and Calc); the seventh was an impossible task the agent kept trying.
 
-Eight full runs on successive versions of the loop scored between 160 and
-167 (the latest, on the shared input code, 163), and the tasks that fail differ from run to run: many of the long ones
-pass on one attempt and fail on the next. So a difference of a few tasks
-between two single runs is noise; use `--repeat` on the tasks in question
-before believing it.
+Nine full runs on successive versions of the loop scored between 160 and 167,
+and the tasks that fail differ from run to run: many of the long ones pass on
+one attempt and fail on the next. Two runs of the long and impossible tasks
+on the same build, an hour apart, passed 55 and 58 of 68. So a difference of
+a few tasks between two single runs is noise; use `--repeat` on the tasks in
+question before believing it, and run nothing else on the machine meanwhile.
+
+The open-ended tasks, a few attempts each:
+
+| Task                               | Passed | What happened                                                                      |
+| ---------------------------------- | ------ | ---------------------------------------------------------------------------------- |
+| Draw a clock showing three o'clock | 4 of 6 | Never draws with the mouse: it opens GIMP's Script-Fu console and types Scheme     |
+| Draw a clock showing ten past ten  | 0 of 2 | Same approach; it cannot find a way to script a slanted line and runs out of steps |
+| 2048: reach a 64 tile (100 steps)  | 2 of 2 | 38 and 47 steps; reads the board and makes one reasoned move per look              |
+| 2048: reach a 256 tile (250 steps) | 1 of 2 | 176 steps for the pass; the other run was at 128 when its steps ran out            |
 
 Click accuracy, measured before the move to CoreWeave: 94.7% on mock screens
 at 1080p and 720p, 86.5% on mock screens at 2.5K to 4K, and 86% on real
@@ -303,6 +321,22 @@ about this harness, not about the model in general.
 The short tasks are close to saturated, so they catch regressions but cannot
 rank strong agents; the long tier and the click-accuracy set are where there
 is room to move.
+
+## How the evals relate to public benchmarks
+
+`evals/reference/profile.py` reads the task and annotation files of OSWorld,
+OSWorld-G, ScreenSpot-v2, ScreenSpot-Pro, macOSWorld and WindowsAgentArena
+(cloned separately; none of it is stored here) and records their shape:
+which apps, how long the instructions are, how small the targets are, what
+kind of evidence a task is judged on. `check_alignment.py` compares this
+suite with that profile. **No public benchmark item is run**: they shape the
+suite, they are not the suite.
+
+What that does and does not establish: the suite now has a similar mix of
+apps, checkers, target sizes and instruction styles. It does not establish
+that scores move together. That needs several models with published scores
+run on this suite, which has not been done, and the short tasks here are
+easier than OSWorld's (see [Results](#results)).
 
 ## Tests
 

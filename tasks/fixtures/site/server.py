@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Local site for browser tasks: static pages, a form endpoint that records
-what was submitted, and a file download."""
+what was submitted, a file download, and the 2048 game with its progress report."""
 
 import json
 import os
@@ -40,6 +40,12 @@ class Handler(SimpleHTTPRequestHandler):
         fields = urllib.parse.parse_qs(self.rfile.read(length).decode(), keep_blank_values=True)
         record = {k: v[0] if len(v) == 1 else v for k, v in fields.items()}
         record["_form"] = self.path
+        if self.path.startswith("/2048/"):  # the game's progress, sent after every move
+            with open(os.path.join(HOME, "game.json"), "w") as out:
+                json.dump(record, out, sort_keys=True)
+            self.send_response(204)
+            self.end_headers()
+            return
         with open(os.path.join(HOME, "submitted.json"), "w") as out:
             json.dump(record, out, sort_keys=True)
         # Every submission, in order, for tasks that submit more than once.

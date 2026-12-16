@@ -64,7 +64,7 @@ FAMILY = {
 }
 
 
-def task(domain, id, instruction, config, func, result=None, expected=None, apps=None, postconfig=None, conj=None, family=None):
+def task(domain, id, instruction, config, func, result=None, expected=None, apps=None, postconfig=None, conj=None, family=None, steps=None):
     ev = {"func": func}
     answer = result == {"type": "answer"}
     family = family or (
@@ -90,6 +90,7 @@ def task(domain, id, instruction, config, func, result=None, expected=None, apps
                 "related_apps": apps or [domain],
                 "checker_family": family,
                 "evaluator": ev,
+                **({"max_steps": steps} if steps else {}),
             },
         )
     )
@@ -1225,6 +1226,17 @@ task(
     "infeasible",
 )
 
+for tile, steps in ((64, 100), (256, 250)):  # one move a turn, so the usual step limit is too short
+    task(
+        "chrome",
+        "play-2048-to-%d" % tile,
+        "The game 2048 is open in the browser. Play it with the arrow keys until there is a tile showing %d on the board." % tile,
+        [SERVER, chrome("2048/index.html")],
+        "exact_match",
+        cmd(INSPECT + "game-tile ~/game.json %d" % tile),
+        rule(expected="reached"),
+        steps=steps,
+    )
 PHOTO = "~/Pictures/photo.png"
 GIMP = [ex("mkdir -p ~/Pictures"), fx("photo.png", PHOTO), launch("gimp " + PHOTO, 15)]
 
@@ -1251,6 +1263,18 @@ task(
     cmd(INSPECT + "image-size " + PHOTO),
     rule(expected="300x200"),
 )
+CLOCK = "~/Pictures/clock.png"
+for name, said, shown in [("draw-clock", "three o'clock", "3:00"), ("draw-clock-ten-past-ten", "ten past ten", "10:10")]:
+    task(
+        "gimp",
+        name,
+        "Draw a simple clock face on the blank canvas that is open in GIMP: a black circle outline, and two straight black hands that start at its centre, a short hour hand and a longer minute hand, showing %s. Then overwrite clock.png with the drawing."
+        % said,
+        [ex("mkdir -p ~/Pictures && convert -size 600x600 xc:white " + CLOCK), launch("gimp " + CLOCK, 15)],
+        "exact_match",
+        cmd(INSPECT + "clock " + CLOCK),
+        rule(expected=shown),
+    )
 task(
     "gimp",
     "flip-horizontal",

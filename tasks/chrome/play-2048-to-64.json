@@ -1,0 +1,40 @@
+{
+  "id": "play-2048-to-64",
+  "snapshot": "chrome",
+  "instruction": "The game 2048 is open in the browser. Play it with the arrow keys until there is a tile showing 64 on the board.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "python3 $CUA_FIXTURES/site/server.py $CUA_PORT",
+        "wait": 1
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "chromium http://localhost:$CUA_PORT/2048/index.html",
+        "wait": 5
+      }
+    }
+  ],
+  "related_apps": [
+    "chrome"
+  ],
+  "checker_family": "browser state",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py game-tile ~/game.json 64"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "reached"
+      }
+    }
+  },
+  "max_steps": 100
+}

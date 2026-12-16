@@ -51,6 +51,9 @@ pub struct Task {
     #[serde(default)]
     pub config: Vec<Step>,
     pub evaluator: Evaluator,
+    /// A step limit of the task's own, for one that needs more turns than the run allows (a game).
+    #[serde(default)]
+    pub max_steps: Option<usize>,
     /// Filled in from the file's directory name.
     #[serde(skip)]
     pub domain: String,
@@ -138,7 +141,7 @@ pub async fn run_one(llm: &Llm, task: &Task, options: &OneOptions) -> TaskResult
     computer.env = sandbox.env();
     computer.prefix = sandbox.prefix.clone();
     let config = AgentConfig {
-        max_steps: options.max_steps,
+        max_steps: task.max_steps.unwrap_or(options.max_steps),
         run_dir: Some(options.out_dir.clone()),
         verbose: options.verbose,
         home: Some(sandbox.home.display().to_string()),
