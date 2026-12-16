@@ -67,6 +67,8 @@ fn number(value: &Value) -> Option<f64> {
 fn point(value: Option<&Value>) -> Option<GridPoint> {
     match value? {
         Value::Array(items) if items.len() >= 2 => Some((number(&items[0])?, number(&items[1])?)),
+        // [[512, 300]]: the pair wrapped in a list of its own.
+        Value::Array(items) if items.len() == 1 => point(items.first()),
         // "[512, 300]" or "512, 300" as a string.
         Value::String(s) => {
             let nums: Vec<f64> = s.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).filter_map(|p| p.parse().ok()).collect();
@@ -354,6 +356,8 @@ mod tests {
     #[test]
     fn reports_what_is_missing() {
         assert!(from_args(&json!({"action": "left_click"})).unwrap_err().contains("coordinate"));
+        let nested = from_args(&json!({"action": "left_click", "coordinate": [[651, 783]]}));
+        assert!(matches!(nested, Ok(Action::Click { at, .. }) if at == (651.0, 783.0)), "{nested:?}");
         assert!(decide(&reply("I will click the button.")).action.is_err());
         assert!(from_args(&json!({"action": "teleport"})).unwrap_err().contains("unknown action"));
     }

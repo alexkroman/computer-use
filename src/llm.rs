@@ -76,13 +76,13 @@ impl Llm {
         Ok(Self { config, client })
     }
 
-    fn body(&self, messages: &[Value]) -> Value {
+    fn body(&self, messages: &[Value], temperature: f32) -> Value {
         let c = &self.config;
         let mut body = json!({
             "model": c.model,
             "messages": messages,
             "max_tokens": c.max_tokens,
-            "temperature": c.temperature,
+            "temperature": temperature,
             "reasoning": {"effort": c.reasoning},
         });
         let mut provider = serde_json::Map::new();
@@ -105,7 +105,12 @@ impl Llm {
     /// about half a minute: with one host and no fallback, a brief outage or
     /// rate limit there would otherwise end the task.
     pub async fn complete(&self, messages: &[Value]) -> Result<Completion> {
-        let body = self.body(messages);
+        self.complete_at(messages, self.config.temperature).await
+    }
+
+    /// The same, at a temperature other than the configured one.
+    pub async fn complete_at(&self, messages: &[Value], temperature: f32) -> Result<Completion> {
+        let body = self.body(messages, temperature);
         let url = format!("{}/chat/completions", self.config.base_url.trim_end_matches('/'));
         let mut last = anyhow!("no attempt made");
         for attempt in 0..8u32 {

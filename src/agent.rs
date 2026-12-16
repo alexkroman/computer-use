@@ -22,8 +22,9 @@ pub struct AgentConfig {
     /// Pixel budget for every screenshot but the current one. The model
     /// points on the current screenshot, which needs the detail; the earlier
     /// ones only show how the screen got here. Three full-size screenshots
-    /// were 14,500 prompt tokens and 4.2 s a call. Both defaults are
-    /// UI-TARS's: five screenshots, 1350 × 28 × 28 pixels. 0 keeps them full size.
+    /// were 14,500 prompt tokens and 4.2 s a call.
+    /// 1350 × 28 × 28 pixels is UI-TARS's budget; three screenshots did as well as
+    /// its five on the long tasks. 0 keeps them full size.
     pub history_pixels: u32,
     /// Longest edge of the screenshot sent to the model. Smaller screens are
     /// scaled up to it: at 1280 px the model misread small text ("482.75" as
@@ -51,7 +52,7 @@ impl Default for AgentConfig {
         let from_env = |name: &str, default: u32| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
         Self {
             max_steps: 30,
-            history_images: from_env("CUA_HISTORY_IMAGES", 5) as usize,
+            history_images: from_env("CUA_HISTORY_IMAGES", 3) as usize,
             history_pixels: from_env("CUA_HISTORY_PIXELS", 1350 * 28 * 28),
             image_edge: from_env("CUA_IMAGE_EDGE", 0),
             run_dir: None,
@@ -147,6 +148,8 @@ struct Turn {
     /// The same screenshot within `history_pixels`, which replaces
     /// `image_b64` once a newer screenshot exists.
     smaller_b64: Option<String>,
+    /// Whether this screenshot looks the same as before the last action.
+    unchanged: bool,
     /// What the harness tells the model about the previous action.
     note: String,
     /// The assistant's reply as replayed in history; empty until decided.
@@ -414,10 +417,11 @@ async fn settled_screenshot(
 /// screen differs from before the last action.
 fn turn_for(shot: &RgbImage, changed: Option<f64>, note: &str, edge: u32) -> Result<Turn> {
     let mut note = note.to_string();
-    if changed.is_some_and(|changed| changed < NO_CHANGE) {
+    let unchanged = changed.is_some_and(|changed| changed < NO_CHANGE);
+    if unchanged {
         note.push_str(" The screen looks the same as before your last action. A click that only places the cursor or focuses a field changes nothing visible, so that may be fine; otherwise the action had no effect.");
     }
-    Ok(Turn { image_b64: encode_for_model(shot, edge)?, smaller_b64: None, note, reply: String::new() })
+    Ok(Turn { image_b64: encode_for_model(shot, edge)?, smaller_b64: None, unchanged, note, reply: String::new() })
 }
 
 fn to_screen(point: GridPoint, size: (u32, u32)) -> (i32, i32) {
@@ -505,11 +509,36 @@ pub async fn first_action(llm: &Llm, shot: &RgbImage, platform: &str, task: &str
     let turn = Turn {
         image_b64: encode_for_model(shot, image_edge)?,
         smaller_b64: None,
+        unchanged: false,
         note: "This is the current screen.".to_string(),
         reply: String::new(),
     };
     let messages = build_messages(&system_prompt(platform, None, AgentConfig::default().max_actions), task, &[turn], 1);
     Ok(decide(&llm.complete(&messages).await?))
+}
+
+/// A better aim for a click at `at` that did nothing: the model is shown only
+/// the enlarged surroundings and asked to point at the same thing again. At
+/// full size it puts a small control a few pixels off, and told that it
+/// missed it still answers with the same coordinates; asked on the
+/// enlarged image, it can tell the control from its label. (Showing it the
+/// close-up beside the screenshot made things worse: it took the second
+/// image for the screen at another scale and began to say the window kept
+/// resizing.)
+async fn re_aim(llm: &Llm, shot: &RgbImage, at: GridPoint, thought: &str, platform: &str, edge: u32) -> Option<GridPoint> {
+    let (x0, y0, cw, ch) = crate::marks::closeup_region(shot, at);
+    let crop = image::imageops::crop_imm(shot, x0, y0, cw, ch).to_image();
+    let task = format!(
+        "This is an enlarged part of a screen. Click the one control this note is about, in the middle of the control itself rather than its label. Ignore any coordinates in the note; they are for a different image. The note: {thought}"
+    );
+    let Ok(Action::Click { at: (x, y), .. }) = first_action(llm, &crop, platform, &task, edge).await.ok()?.action else {
+        return None;
+    };
+    let (w, h) = shot.dimensions();
+    let full = |v: f64, origin: u32, part: u32, whole: u32| {
+        (origin as f64 + v.clamp(0.0, 1000.0) / 1000.0 * part.saturating_sub(1) as f64) / whole.saturating_sub(1).max(1) as f64 * 1000.0
+    };
+    Some((full(x, x0, cw, w), full(y, y0, ch, h)))
 }
 
 fn describe(action: &Action) -> String {
@@ -597,6 +626,10 @@ pub async fn run_task(
         // screen to settle goes on. If the settled screen turns out to be a
         // different one, that call is dropped and made again.
         let step_note = std::mem::take(&mut note);
+        // The model answers the same way to the same input, and a loop makes
+        // each step's input the same as the last. Once it is repeating
+        // itself, let it answer differently.
+        let temperature = if repeats >= 2 { 0.7 } else { llm.config.temperature };
         let first_changed = before.as_deref().map(|b| changed_fraction(b, &first));
         let encoding = Instant::now();
         match turn_for(&first, first_changed, &step_note, config.image_edge) {
@@ -608,7 +641,7 @@ pub async fn run_task(
             let messages = build_messages(&system, task, &turns, config.history_images);
             let call = async {
                 if config.early_call {
-                    llm.complete(&messages).await
+                    llm.complete_at(&messages, temperature).await
                 } else {
                     std::future::pending().await
                 }
@@ -654,7 +687,7 @@ pub async fn run_task(
                 }
                 encode_ms += encoding.elapsed().as_millis() as u64;
                 let messages = build_messages(&system, task, &turns, config.history_images);
-                llm.complete(&messages).await
+                llm.complete_at(&messages, temperature).await
             }
         };
         let image_kb = turns.last().expect("just pushed").image_b64.len() as u64 * 3 / 4 / 1024;
@@ -767,8 +800,21 @@ pub async fn run_task(
             batch.truncate(i + 1);
         }
 
+        // What the model asked for, which is what counts as a repeat.
         let told = batch.iter().map(describe).collect::<Vec<_>>().join("; ");
-        entry["action"] = json!(told);
+        // The same click again on a screen that did not react to it the
+        // first time: aim it again on the enlarged surroundings.
+        let missed = turns.last().is_some_and(|t| t.unchanged) && previous_told.as_deref() == Some(told.as_str());
+        if let (true, [Action::Click { at, .. }], Some(seen)) = (missed, batch.as_mut_slice(), &previous_shot) {
+            if let Some(better) = re_aim(llm, seen, *at, &decision.thought, computer.platform(), config.image_edge).await {
+                batch_note.push_str(&format!(
+                    " Your click at ({:.0}, {:.0}) had already done nothing once, so it was aimed again on a close-up and went to ({:.0}, {:.0}) instead.",
+                    at.0, at.1, better.0, better.1
+                ));
+                *at = better;
+            }
+        }
+        entry["action"] = json!(batch.iter().map(describe).collect::<Vec<_>>().join("; "));
         if batch.len() > 1 {
             entry["actions"] = json!(batch.iter().map(describe).collect::<Vec<_>>());
         }
@@ -1024,7 +1070,8 @@ mod tests {
 
     #[test]
     fn only_recent_turns_keep_their_image() {
-        let turn = |n: &str| Turn { image_b64: "AAAA".into(), smaller_b64: None, note: n.into(), reply: "Thought: x".into() };
+        let turn =
+            |n: &str| Turn { image_b64: "AAAA".into(), smaller_b64: None, unchanged: false, note: n.into(), reply: "Thought: x".into() };
         let turns = vec![turn("one"), turn("two"), turn("three")];
         let messages = build_messages("sys", "do it", &turns, 2);
         // system + 3 × (user, assistant)

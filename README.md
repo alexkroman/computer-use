@@ -131,13 +131,13 @@ Things that turned out to matter:
   4K screenshot to 1920 dropped click accuracy on small targets from 87% to
   74%, and on real application windows 2880 px lifted icon clicks from 69% to
   80%.
-- **History.** The model sees the last five screenshots. Only the newest is
-  full size; the four before it are shrunk to about 1.06 million pixels (the
-  budget the UI-TARS SDK uses). That halves the tokens per step against
-  full-size history (about 11,000 instead of 22,000) and the model's time
-  with them, with no measurable loss: on the ten tasks that fail most, 16 of
-  20 runs passed with small history and 17 of 20 with full-size.
-  `CUA_HISTORY_IMAGES` and `CUA_HISTORY_PIXELS` change it.
+- **History.** The model sees the last three screenshots. Only the newest is
+  full size; the two before it are shrunk to about 1.06 million pixels (the
+  budget the UI-TARS SDK uses). Full-size history doubled the tokens and
+  the model's time for no gain (17 of 20 runs passed on the tasks that fail
+  most, against 16 of 20 with small history), and three screenshots did as
+  well as five on the long tasks (40 of 46 against 39 of 46) with 15% fewer
+  tokens. `CUA_HISTORY_IMAGES` and `CUA_HISTORY_PIXELS` change it.
 - **Waiting for the screen.** After an action the agent takes screenshots
   until two in a row match. A screen that has not reacted yet also looks
   settled, so it waits longer when little or nothing has changed since
@@ -151,10 +151,18 @@ Things that turned out to matter:
 - **Enlarging the screenshot.** Scaling 1080p up to 2880 px took half a
   second a step with the `image` crate; a SIMD resize does it in 30 ms, with
   the same click accuracy (328 and 330 of 380 real-window targets).
-- **Loops.** A transcript that shows the same click several times makes the
-  model click again: it once clicked one spot 38 times through every warning.
-  Repeated turns are collapsed to one copy and the model is told plainly not
-  to take the action again.
+- **Loops.** Most failed tasks did not go wrong; they repeated one action
+  until the steps ran out. Three things break that. Repeated turns are
+  collapsed to one copy, because a transcript that shows the same click
+  several times makes the model click again. Once it has repeated itself
+  twice, the next call runs at a higher temperature: at temperature 0 the
+  same input gives the same answer, and a loop makes every input the same.
+  And a click repeated after it did nothing is aimed again by a separate
+  call that sees only the enlarged surroundings, since the usual cause is a
+  small control missed by a few pixels (it put a radio button 12 px too
+  low, saw that it had missed, and sent the same coordinates twelve more
+  times). Showing that close-up beside the screenshot instead made things
+  worse: the model took it for the screen at another scale.
 - **Its own console.** The terminal running `cua` shows the model's thoughts
   ("the display shows 391"), and a model checking its work could read its own
   claims back. On a Mac the console's visible area is painted grey in every
@@ -249,29 +257,16 @@ run on this suite, which has not been done, and the short tasks here are
 easier than OSWorld's (see the numbers below).
 
 Latest full run with `qwen/qwen3.8-27b` on CoreWeave, one attempt per task, a
-1920×1080 screen, at most 40 steps, six tasks at a time:
+1920×1080 screen, at most 40 steps, five tasks at a time: **165 of 170
+(97.1%)** in 20 minutes, 3.15 s a step. The five failures were two Calc
+tasks, two Impress tasks and one that crosses apps; only one ran out of
+steps.
 
-| App                 | Passed | Tasks |
-| ------------------- | -----: | ----: |
-| Chromium            |     19 |    19 |
-| LibreOffice Calc    |     23 |    24 |
-| LibreOffice Writer  |     17 |    18 |
-| LibreOffice Impress |     14 |    15 |
-| GIMP                |     10 |    10 |
-| VLC                 |      5 |     5 |
-| VS Code             |     13 |    13 |
-| Terminal and files  |     23 |    23 |
-| Text editor         |      9 |     9 |
-| Calculator          |      2 |     2 |
-| Several apps        |     32 |    32 |
-| **All**             |    167 |   170 |
-
-That run, the best so far, is 98.2%. Six full runs on successive versions
-of the loop scored between 160 and 167 (94% to 98%), and the tasks that fail
-differ from run to run: many of the long ones pass on one attempt and fail on
-the next. So a difference of a few tasks between two single runs is noise;
-use `--repeat` on the tasks in question before believing it. The current
-loop does the suite in about 18 minutes at 3.2 s a step.
+Seven full runs on successive versions of the loop scored between 160 and
+167, and the tasks that fail differ from run to run: many of the long ones
+pass on one attempt and fail on the next. So a difference of a few tasks
+between two single runs is noise; use `--repeat` on the tasks in question
+before believing it.
 
 Click accuracy, measured before the move to CoreWeave: 94.7% on mock screens
 at 1080p and 720p, 86.5% on mock screens at 2.5K to 4K, and 86% on real
@@ -339,7 +334,7 @@ Useful while changing the agent:
 | `CUA_IGNORE_PROVIDERS` | `cerebras`                                       |
 | `CUA_REASONING`        | `none` (`low`, `medium`, `high`)                 |
 | `CUA_IMAGE_EDGE`       | `0`: screen size, between 2880 and 3840          |
-| `CUA_HISTORY_IMAGES`   | `5`                                              |
+| `CUA_HISTORY_IMAGES`   | `3`                                              |
 | `CUA_HISTORY_PIXELS`   | `1058400` for older screenshots; `0` keeps size  |
 | `CUA_EARLY_CALL`       | `1`: ask the model before the screen has settled |
 | `CUA_MAX_ACTIONS`      | `5` actions per reply; `1` turns chaining off    |

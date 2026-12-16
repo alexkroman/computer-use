@@ -113,6 +113,17 @@ pub fn mark_actions(shot: &RgbImage, actions: &[Action]) -> Option<RgbImage> {
     any.then_some(marked)
 }
 
+/// The rectangle (x, y, width, height) around `at` that a close-up shows: a
+/// quarter of the screen each way, kept inside it.
+pub fn closeup_region(shot: &RgbImage, at: GridPoint) -> (u32, u32, u32, u32) {
+    let (w, h) = shot.dimensions();
+    let (cw, ch) = ((w / 4).max(1), (h / 4).max(1));
+    let (cx, cy) = to_pixel(at, shot);
+    let x0 = (cx - cw as i64 / 2).clamp(0, (w - cw) as i64);
+    let y0 = (cy - ch as i64 / 2).clamp(0, (h - ch) as i64);
+    (x0 as u32, y0 as u32, cw, ch)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
