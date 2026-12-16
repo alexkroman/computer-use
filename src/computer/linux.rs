@@ -1,15 +1,22 @@
-//! X11 backend: xdotool for input, ImageMagick `import` for screenshots. It
+//! X11 backend: enigo for input and a GetImage request for screenshots. It
 //! talks to whichever display it is given, so the benchmark can run one
 //! Xvfb per task.
 
-use super::{Button, Computer};
-use crate::keys::{xdotool_name, KeyTok};
+use super::{input::Input, Button, Computer};
+use crate::keys::KeyTok;
 use anyhow::{bail, Context, Result};
 use image::RgbImage;
 use std::process::{Command, Stdio};
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{ConnectionExt, ImageFormat};
+use x11rb::rust_connection::RustConnection;
 
 pub struct X11Computer {
     display: String,
+    input: Input,
+    /// For screenshots.
+    connection: RustConnection,
+    screen: usize,
     /// Extra environment for programs `open` starts (HOME, markers).
     pub env: Vec<(String, String)>,
     /// Command prefix for programs `open` starts (the benchmark's privilege drop).
@@ -17,32 +24,18 @@ pub struct X11Computer {
 }
 
 impl X11Computer {
-    pub fn new(display: impl Into<String>) -> Self {
-        Self { display: display.into(), env: Vec::new(), prefix: Vec::new() }
+    pub fn new(display: impl Into<String>) -> Result<Self> {
+        let display = display.into();
+        let settings = enigo::Settings { x11_display: Some(display.clone()), ..enigo::Settings::default() };
+        let input = Input::new(&settings).with_context(|| format!("connecting to the X11 display {display}"))?;
+        let (connection, screen) =
+            RustConnection::connect(Some(&display)).with_context(|| format!("connecting to the X11 display {display}"))?;
+        Ok(Self { display, input, connection, screen, env: Vec::new(), prefix: Vec::new() })
     }
 
     pub fn from_env() -> Result<Self> {
         let display = std::env::var("DISPLAY").context("DISPLAY is not set: no X11 screen to control")?;
-        Ok(Self::new(display))
-    }
-
-    fn xdotool(&self, args: &[&str]) -> Result<String> {
-        let out =
-            Command::new("xdotool").args(args).env("DISPLAY", &self.display).output().context("running xdotool (is it installed?)")?;
-        if !out.status.success() {
-            // Never echo what was typed: it may be a password.
-            let shown: Vec<&str> = if args.first() == Some(&"type") { vec!["type", "(text hidden)"] } else { args.to_vec() };
-            bail!("xdotool {:?} failed: {}", shown, String::from_utf8_lossy(&out.stderr).trim());
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    }
-}
-
-fn button_number(button: Button) -> &'static str {
-    match button {
-        Button::Left => "1",
-        Button::Middle => "2",
-        Button::Right => "3",
+        Self::new(display)
     }
 }
 
@@ -52,93 +45,63 @@ impl Computer for X11Computer {
     }
 
     fn size(&mut self) -> Result<(u32, u32)> {
-        let out = self.xdotool(&["getdisplaygeometry"])?;
-        let mut parts = out.split_whitespace().map(|p| p.parse::<u32>());
-        match (parts.next(), parts.next()) {
-            (Some(Ok(w)), Some(Ok(h))) => Ok((w, h)),
-            _ => bail!("unexpected xdotool getdisplaygeometry output {out:?}"),
-        }
+        let screen = &self.connection.setup().roots[self.screen];
+        Ok((screen.width_in_pixels as u32, screen.height_in_pixels as u32))
     }
 
     fn screenshot(&mut self) -> Result<RgbImage> {
-        // Raw pixels: compressing a PNG here only to decode it again cost
-        // more than the capture itself, twice or more every step.
-        let (width, height) = self.size()?;
-        let out = Command::new("import")
-            .args(["-window", "root", "-depth", "8", "rgb:-"])
-            .env("DISPLAY", &self.display)
-            .output()
-            .context("running import (ImageMagick)")?;
-        if !out.status.success() {
-            bail!("import failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+        let setup = self.connection.setup();
+        let screen = &setup.roots[self.screen];
+        let (width, height) = (screen.width_in_pixels, screen.height_in_pixels);
+        let image = self
+            .connection
+            .get_image(ImageFormat::Z_PIXMAP, screen.root, 0, 0, width, height, !0)?
+            .reply()
+            .context("reading the screen")?;
+        // True-colour X servers send 4 bytes a pixel: blue, green, red and
+        // padding on a little-endian server, the reverse on a big-endian one.
+        let pixels = width as usize * height as usize;
+        if image.depth < 24 || image.data.len() != pixels * 4 {
+            bail!("unsupported screen format: depth {} with {} bytes for {width}x{height}", image.depth, image.data.len());
         }
-        let bytes = out.stdout.len();
-        RgbImage::from_raw(width, height, out.stdout)
-            .with_context(|| format!("import returned {bytes} bytes for a {width}x{height} screen"))
+        let little_endian = setup.image_byte_order == x11rb::protocol::xproto::ImageOrder::LSB_FIRST;
+        let mut rgb = Vec::with_capacity(pixels * 3);
+        for pixel in image.data.chunks_exact(4) {
+            if little_endian {
+                rgb.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
+            } else {
+                rgb.extend_from_slice(&[pixel[1], pixel[2], pixel[3]]);
+            }
+        }
+        RgbImage::from_raw(width as u32, height as u32, rgb).context("building the screenshot")
     }
 
     fn mouse_move(&mut self, x: i32, y: i32) -> Result<()> {
-        self.xdotool(&["mousemove", &x.to_string(), &y.to_string()]).map(drop)
+        self.input.mouse_move(x, y)
     }
 
     fn click(&mut self, x: i32, y: i32, button: Button, count: u32) -> Result<()> {
-        self.mouse_move(x, y)?;
-        std::thread::sleep(std::time::Duration::from_millis(40));
-        let count = count.max(1).to_string();
-        self.xdotool(&["click", "--repeat", &count, "--delay", "90", button_number(button)]).map(drop)
+        self.input.click(x, y, button, count)
     }
 
     fn drag(&mut self, from: (i32, i32), to: (i32, i32)) -> Result<()> {
-        self.mouse_move(from.0, from.1)?;
-        self.xdotool(&["mousedown", "1"])?;
-        // Intermediate moves: toolkits ignore a drag that teleports.
-        let steps = 12;
-        for i in 1..=steps {
-            let x = from.0 + (to.0 - from.0) * i / steps;
-            let y = from.1 + (to.1 - from.1) * i / steps;
-            self.mouse_move(x, y)?;
-            std::thread::sleep(std::time::Duration::from_millis(15));
-        }
-        std::thread::sleep(std::time::Duration::from_millis(80));
-        self.xdotool(&["mouseup", "1"]).map(drop)
+        self.input.drag(from, to)
     }
 
     fn scroll(&mut self, x: i32, y: i32, dx: i32, dy: i32) -> Result<()> {
-        self.mouse_move(x, y)?;
-        for (amount, positive, negative) in [(dy, "4", "5"), (dx, "6", "7")] {
-            if amount != 0 {
-                let button = if amount > 0 { positive } else { negative };
-                let count = amount.unsigned_abs().to_string();
-                self.xdotool(&["click", "--repeat", &count, "--delay", "20", button])?;
-            }
-        }
-        Ok(())
+        self.input.scroll(x, y, dx, dy)
     }
 
     fn type_text(&mut self, text: &str) -> Result<()> {
-        // xdotool types "\n" as Return only on some layouts; send it as a key.
-        for (i, line) in text.split('\n').enumerate() {
-            if i > 0 {
-                self.xdotool(&["key", "Return"])?;
-            }
-            if !line.is_empty() {
-                self.xdotool(&["type", "--delay", "10", "--", line])?;
-            }
-        }
-        Ok(())
+        self.input.type_text(text)
     }
 
     fn key(&mut self, combo: &[KeyTok]) -> Result<()> {
-        let names: Vec<String> = combo.iter().copied().map(xdotool_name).collect();
-        self.xdotool(&["key", &names.join("+")]).map(drop)
+        self.input.key(combo)
     }
 
     fn hold(&mut self, keys: &[KeyTok], down: bool) -> Result<()> {
-        let verb = if down { "keydown" } else { "keyup" };
-        for key in keys {
-            self.xdotool(&[verb, &xdotool_name(*key)])?;
-        }
-        Ok(())
+        self.input.hold(keys, down)
     }
 
     fn open(&mut self, target: &str) -> Result<()> {
@@ -163,10 +126,34 @@ impl Computer for X11Computer {
         Ok(())
     }
 
+    fn run_code(&mut self, code: &str, limit: std::time::Duration) -> Result<String> {
+        // As the same user, in the same home and on the same display as the
+        // programs the agent opens.
+        let mut argv: Vec<&str> = self.prefix.iter().map(String::as_str).collect();
+        argv.extend(["sh", "-c", code]);
+        let mut command = Command::new(argv[0]);
+        if let Some((_, home)) = self.env.iter().find(|(k, _)| k == "HOME") {
+            command.current_dir(home);
+        }
+        command.args(&argv[1..]).env("DISPLAY", &self.display).envs(self.env.iter().cloned());
+        super::run_with_limit(command, limit).context("running the script")
+    }
+
+    fn focus_window(&mut self, name: &str) -> Result<()> {
+        let wmctrl = |args: &[&str]| Command::new("wmctrl").args(args).env("DISPLAY", &self.display).output();
+        // By title first, then by the window's class (the program's name).
+        for by in [&["-a", name][..], &["-x", "-a", name][..]] {
+            if wmctrl(by).context("running wmctrl (is it installed?)")?.status.success() {
+                return Ok(());
+            }
+        }
+        let open = wmctrl(&["-l"]).map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default();
+        let titles: Vec<&str> = open.lines().filter_map(|line| line.splitn(4, ' ').nth(3)).map(str::trim).collect();
+        bail!("no open window has {name:?} in its title; the open windows are: {}", titles.join("; "))
+    }
+
     fn cursor(&mut self) -> Option<(i32, i32)> {
-        let out = self.xdotool(&["getmouselocation", "--shell"]).ok()?;
-        let field = |name: &str| out.lines().find_map(|l| l.strip_prefix(name)).and_then(|v| v.trim().parse::<i32>().ok());
-        Some((field("X=")?, field("Y=")?))
+        self.input.cursor()
     }
 }
 

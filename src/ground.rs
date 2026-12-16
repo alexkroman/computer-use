@@ -114,7 +114,9 @@ call terminate with status \"failure\" instead.",
             let (correct, click) = judge(&item, &decision.action, shot.dimensions());
             scored.correct = correct;
             scored.click = click;
-            scored.said = decision.call_json.to_string();
+            // With no call to show, what it wrote instead says why.
+            scored.said =
+                if decision.call_json.is_null() { format!("no call: {}", decision.thought) } else { decision.call_json.to_string() };
         }
         Err(e) => scored.said = format!("error: {e:#}"),
     }

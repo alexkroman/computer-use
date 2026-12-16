@@ -44,6 +44,14 @@ pub enum Action {
     Open {
         target: String,
     },
+    /// Run a shell script and read what it prints.
+    RunCode {
+        code: String,
+    },
+    /// Bring an open window to the front by part of its title.
+    SwitchWindow {
+        name: String,
+    },
     /// Ask the user something only they can answer; the reply comes back as a
     /// note. `secret` answers (passwords, codes) are never echoed or logged.
     AskUser {
@@ -153,6 +161,18 @@ pub fn from_args(args: &Value) -> Result<Action, String> {
             let target = text(args, &["app", "name", "target", "text"]).ok_or("open_app needs \"app\"")?;
             Ok(Action::Open { target })
         }
+        "run_code" | "run_command" | "shell" | "bash" => {
+            let code = text(args, &["code", "command", "text"])
+                .filter(|c| !c.trim().is_empty())
+                .ok_or("run_code needs \"code\": the shell script to run")?;
+            Ok(Action::RunCode { code })
+        }
+        "switch_window" | "focus_window" | "activate_window" => {
+            let name = text(args, &["app", "name", "title", "window", "text"])
+                .filter(|n| !n.trim().is_empty())
+                .ok_or("switch_window needs \"app\": part of the window's title")?;
+            Ok(Action::SwitchWindow { name })
+        }
         "ask_user" | "call_user" | "ask" => {
             let question = text(args, &["question", "text"]).filter(|q| !q.trim().is_empty()).ok_or("ask_user needs \"question\"")?;
             let secret = args.get("secret").is_some_and(|v| v.as_bool() == Some(true) || v.as_str() == Some("true"));
@@ -167,34 +187,9 @@ pub fn from_args(args: &Value) -> Result<Action, String> {
     }
 }
 
-/// The JSON object that starts at `start` (which must be a `{`), found by
-/// brace matching outside strings.
-fn json_object_at(text: &str, start: usize) -> Option<&str> {
-    let bytes = text.as_bytes();
-    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
-    for (i, &b) in bytes.iter().enumerate().skip(start) {
-        if in_string {
-            match b {
-                _ if escaped => escaped = false,
-                b'\\' => escaped = true,
-                b'"' => in_string = false,
-                _ => {}
-            }
-            continue;
-        }
-        match b {
-            b'"' => in_string = true,
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&text[start..=i]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+/// The JSON value that starts at `start`, whatever text follows it.
+fn json_value_at(text: &str, start: usize) -> Option<Value> {
+    serde_json::Deserializer::from_str(&text[start..]).into_iter::<Value>().next()?.ok()
 }
 
 /// A call the model left a brace or two short, which it does every so often
@@ -220,15 +215,31 @@ pub struct Decision {
 
 /// The `computer_use` arguments in the JSON object starting at `start`.
 fn call_args(content: &str, start: usize) -> Option<Value> {
-    let value = json_object_at(content, start)
-        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-        .or_else(|| unclosed_object(content, start))?;
+    let value = json_value_at(content, start).or_else(|| unclosed_object(content, start))?;
     let candidate = value.get("arguments").cloned().unwrap_or(value);
     let candidate = match candidate {
         Value::String(s) => serde_json::from_str(&s).unwrap_or(Value::Null),
         v => v,
     };
     candidate.get("action").is_some().then_some(candidate)
+}
+
+/// A call in the other format Qwen models write, one parameter a tag:
+/// `<function=computer_use><parameter=action>left_click</parameter>
+/// <parameter=coordinate>[500, 12]</parameter></function>`. A value that is
+/// JSON (a number, a list) is read as such, anything else as text.
+fn function_call(body: &str) -> Option<Value> {
+    let mut rest = &body[body.find("<function=")?..];
+    let mut args = serde_json::Map::new();
+    while let Some(start) = rest.find("<parameter=") {
+        rest = &rest[start + "<parameter=".len()..];
+        let name_end = rest.find('>')?;
+        let value_end = rest.find("</parameter>")?;
+        let raw = rest.get(name_end + 1..value_end)?.trim();
+        args.insert(rest[..name_end].trim().to_string(), serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string())));
+        rest = &rest[value_end..];
+    }
+    args.contains_key("action").then_some(Value::Object(args))
 }
 
 /// Reads the decision out of a reply. Providers differ: some parse
@@ -250,7 +261,9 @@ pub fn decide(completion: &Completion) -> Decision {
         } else {
             for &tag in &tags {
                 let from = tag + "<tool_call>".len();
-                if let Some(call) = content[from..].find('{').and_then(|i| call_args(content, from + i)) {
+                let until = content[from..].find("<tool_call>").map_or(content.len(), |i| from + i);
+                let body = &content[from..until];
+                if let Some(call) = function_call(body).or_else(|| body.find('{').and_then(|i| call_args(content, from + i))) {
                     calls.push(call);
                 }
             }
@@ -399,6 +412,27 @@ mod tests {
         let code = from_args(&json!({"action": "ask_user", "question": "What is the code?", "secret": true}));
         assert_eq!(code, Ok(Action::AskUser { question: "What is the code?".into(), secret: true }));
         assert!(from_args(&json!({"action": "ask_user"})).is_err());
+    }
+
+    #[test]
+    fn reads_a_call_written_as_parameter_tags() {
+        let d = decide(&reply(
+            "Thought: the clock is in the top bar.\n<tool_call>\n<function=computer_use>\n<parameter=action>\nleft_click\n</parameter>\n<parameter=coordinate>\n[500, 12]\n</parameter>\n</function>\n</tool_call>",
+        ));
+        assert_eq!(d.action, Ok(Action::Click { at: (500.0, 12.0), button: Button::Left, count: 1, modifiers: vec![] }));
+        assert_eq!(d.thought, "the clock is in the top bar.");
+        let d = decide(&reply("<tool_call>\n<function=computer_use>\n<parameter=action>type</parameter>\n<parameter=text>hello [world]</parameter>\n</function>\n</tool_call>"));
+        assert_eq!(d.action, Ok(Action::Type { text: "hello [world]".into() }));
+    }
+
+    #[test]
+    fn windows_and_scripts_need_their_argument() {
+        let a = from_args(&json!({"action": "switch_window", "app": "budget.ods"}));
+        assert_eq!(a, Ok(Action::SwitchWindow { name: "budget.ods".into() }));
+        assert!(from_args(&json!({"action": "switch_window"})).is_err());
+        let a = from_args(&json!({"action": "run_code", "code": "wc -l notes.txt"}));
+        assert_eq!(a, Ok(Action::RunCode { code: "wc -l notes.txt".into() }));
+        assert!(from_args(&json!({"action": "run_code", "code": " "})).is_err());
     }
 
     #[test]

@@ -2,16 +2,14 @@
 //! screenshots. The terminal running this needs Accessibility and Screen
 //! Recording permission (System Settings › Privacy & Security).
 
-use super::{mask, Button, Computer};
+use super::{input::Input, mask, Button, Computer};
 use crate::keys::KeyTok;
-use anyhow::{anyhow, bail, Context, Result};
-use enigo::{Axis, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+use anyhow::{bail, Context, Result};
 use image::RgbImage;
 use std::process::Command;
-use std::time::Duration;
 
 pub struct MacComputer {
-    enigo: Enigo,
+    input: Input,
     shot_path: std::path::PathBuf,
     /// This process and its ancestors: whichever of them owns a window (the
     /// terminal app) has that window greyed out of screenshots.
@@ -20,13 +18,13 @@ pub struct MacComputer {
 
 impl MacComputer {
     pub fn new() -> Result<Self> {
-        let enigo = Enigo::new(&Settings::default()).map_err(|e| {
-            anyhow!("cannot create input events ({e}). Grant this terminal Accessibility permission in System Settings › Privacy & Security › Accessibility, then restart it.")
-        })?;
+        let input = Input::new(&enigo::Settings::default()).context(
+            "Grant this terminal Accessibility permission in System Settings › Privacy & Security › Accessibility, then restart it",
+        )?;
         let shot_path = std::env::temp_dir().join(format!("cua-shot-{}.png", std::process::id()));
         // CUA_SHOW_OWN_WINDOW=1 leaves the console visible, for debugging.
         let own_pids = if std::env::var("CUA_SHOW_OWN_WINDOW").is_ok_and(|v| v == "1") { Vec::new() } else { own_processes() };
-        Ok(Self { enigo, shot_path, own_pids })
+        Ok(Self { input, shot_path, own_pids })
     }
 }
 
@@ -101,64 +99,13 @@ impl Drop for MacComputer {
     }
 }
 
-fn to_enigo_button(button: Button) -> enigo::Button {
-    match button {
-        Button::Left => enigo::Button::Left,
-        Button::Right => enigo::Button::Right,
-        Button::Middle => enigo::Button::Middle,
-    }
-}
-
-fn to_enigo_key(key: KeyTok) -> Key {
-    match key {
-        KeyTok::Ctrl => Key::Control,
-        KeyTok::Alt => Key::Alt,
-        KeyTok::Shift => Key::Shift,
-        KeyTok::Meta => Key::Meta,
-        KeyTok::Enter => Key::Return,
-        KeyTok::Tab => Key::Tab,
-        KeyTok::Esc => Key::Escape,
-        KeyTok::Backspace => Key::Backspace,
-        KeyTok::Delete => Key::Delete,
-        KeyTok::Space => Key::Space,
-        KeyTok::Up => Key::UpArrow,
-        KeyTok::Down => Key::DownArrow,
-        KeyTok::Left => Key::LeftArrow,
-        KeyTok::Right => Key::RightArrow,
-        KeyTok::Home => Key::Home,
-        KeyTok::End => Key::End,
-        KeyTok::PageUp => Key::PageUp,
-        KeyTok::PageDown => Key::PageDown,
-        KeyTok::F(n) => match n {
-            1 => Key::F1,
-            2 => Key::F2,
-            3 => Key::F3,
-            4 => Key::F4,
-            5 => Key::F5,
-            6 => Key::F6,
-            7 => Key::F7,
-            8 => Key::F8,
-            9 => Key::F9,
-            10 => Key::F10,
-            11 => Key::F11,
-            _ => Key::F12,
-        },
-        KeyTok::Char(c) => Key::Unicode(c),
-    }
-}
-
-fn input_err(e: enigo::InputError) -> anyhow::Error {
-    anyhow!("input event failed: {e}")
-}
-
 impl Computer for MacComputer {
     fn platform(&self) -> &'static str {
         "macos"
     }
 
     fn size(&mut self) -> Result<(u32, u32)> {
-        let (w, h) = self.enigo.main_display().map_err(input_err)?;
-        Ok((w as u32, h as u32))
+        self.input.display_size()
     }
 
     fn screenshot(&mut self) -> Result<RgbImage> {
@@ -184,89 +131,31 @@ impl Computer for MacComputer {
     }
 
     fn mouse_move(&mut self, x: i32, y: i32) -> Result<()> {
-        self.enigo.move_mouse(x, y, Coordinate::Abs).map_err(input_err)
+        self.input.mouse_move(x, y)
     }
 
     fn click(&mut self, x: i32, y: i32, button: Button, count: u32) -> Result<()> {
-        self.mouse_move(x, y)?;
-        std::thread::sleep(Duration::from_millis(60));
-        for i in 0..count.max(1) {
-            if i > 0 {
-                std::thread::sleep(Duration::from_millis(70));
-            }
-            self.enigo.button(to_enigo_button(button), Direction::Click).map_err(input_err)?;
-        }
-        Ok(())
+        self.input.click(x, y, button, count)
     }
 
     fn drag(&mut self, from: (i32, i32), to: (i32, i32)) -> Result<()> {
-        self.mouse_move(from.0, from.1)?;
-        std::thread::sleep(Duration::from_millis(60));
-        self.enigo.button(enigo::Button::Left, Direction::Press).map_err(input_err)?;
-        // Many Mac apps (Finder, sliders, text selection) only begin a drag if
-        // the press is held a moment before the pointer moves.
-        std::thread::sleep(Duration::from_millis(80));
-        let steps = 16;
-        for i in 1..=steps {
-            let x = from.0 + (to.0 - from.0) * i / steps;
-            let y = from.1 + (to.1 - from.1) * i / steps;
-            self.mouse_move(x, y)?;
-            std::thread::sleep(Duration::from_millis(15));
-        }
-        std::thread::sleep(Duration::from_millis(100));
-        self.enigo.button(enigo::Button::Left, Direction::Release).map_err(input_err)
+        self.input.drag(from, to)
     }
 
     fn scroll(&mut self, x: i32, y: i32, dx: i32, dy: i32) -> Result<()> {
-        self.mouse_move(x, y)?;
-        // enigo: positive scrolls down/right, the opposite of this trait's dy.
-        if dy != 0 {
-            self.enigo.scroll(-dy, Axis::Vertical).map_err(input_err)?;
-        }
-        if dx != 0 {
-            self.enigo.scroll(dx, Axis::Horizontal).map_err(input_err)?;
-        }
-        Ok(())
+        self.input.scroll(x, y, dx, dy)
     }
 
     fn type_text(&mut self, text: &str) -> Result<()> {
-        for (i, line) in text.split('\n').enumerate() {
-            if i > 0 {
-                self.enigo.key(Key::Return, Direction::Click).map_err(input_err)?;
-            }
-            if !line.is_empty() {
-                self.enigo.text(line).map_err(input_err)?;
-            }
-        }
-        Ok(())
+        self.input.type_text(text)
     }
 
     fn key(&mut self, combo: &[KeyTok]) -> Result<()> {
-        let (modifiers, keys): (Vec<KeyTok>, Vec<KeyTok>) = combo.iter().partition(|k| k.is_modifier());
-        for m in &modifiers {
-            self.enigo.key(to_enigo_key(*m), Direction::Press).map_err(input_err)?;
-        }
-        std::thread::sleep(Duration::from_millis(30));
-        let mut result = Ok(());
-        for k in &keys {
-            result = self.enigo.key(to_enigo_key(*k), Direction::Click).map_err(input_err);
-            if result.is_err() {
-                break;
-            }
-        }
-        // Always release, or a failed combo leaves Command held down.
-        for m in modifiers.iter().rev() {
-            let _ = self.enigo.key(to_enigo_key(*m), Direction::Release);
-        }
-        result
+        self.input.key(combo)
     }
 
     fn hold(&mut self, keys: &[KeyTok], down: bool) -> Result<()> {
-        let direction = if down { Direction::Press } else { Direction::Release };
-        for key in keys {
-            self.enigo.key(to_enigo_key(*key), direction).map_err(input_err)?;
-        }
-        Ok(())
+        self.input.hold(keys, down)
     }
 
     fn open(&mut self, target: &str) -> Result<()> {
@@ -284,7 +173,51 @@ impl Computer for MacComputer {
         Ok(())
     }
 
+    fn run_code(&mut self, code: &str, limit: std::time::Duration) -> Result<String> {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", code]);
+        if let Some(home) = std::env::var_os("HOME") {
+            command.current_dir(home);
+        }
+        super::run_with_limit(command, limit).context("running the script")
+    }
+
+    fn focus_window(&mut self, name: &str) -> Result<()> {
+        // A window whose title contains the name, else an application whose
+        // name does. The name is passed as an argument, never spliced into
+        // the script.
+        const SCRIPT: &str = r#"on run argv
+  set wanted to item 1 of argv
+  tell application "System Events"
+    repeat with p in (application processes whose background only is false)
+      repeat with w in windows of p
+        if name of w contains wanted then
+          perform action "AXRaise" of w
+          set frontmost of p to true
+          return "ok"
+        end if
+      end repeat
+    end repeat
+    repeat with p in (application processes whose background only is false)
+      if name of p contains wanted then
+        set frontmost of p to true
+        return "ok"
+      end if
+    end repeat
+  end tell
+  return "none"
+end run"#;
+        let out = Command::new("osascript").args(["-e", SCRIPT, name]).output().context("running osascript")?;
+        if !out.status.success() {
+            bail!("could not switch windows: {}", String::from_utf8_lossy(&out.stderr).trim());
+        }
+        if String::from_utf8_lossy(&out.stdout).trim() != "ok" {
+            bail!("no open window or application has {name:?} in its name");
+        }
+        Ok(())
+    }
+
     fn cursor(&mut self) -> Option<(i32, i32)> {
-        self.enigo.location().ok()
+        self.input.cursor()
     }
 }

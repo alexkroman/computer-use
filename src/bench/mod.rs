@@ -128,7 +128,13 @@ pub async fn run_one(llm: &Llm, task: &Task, options: &OneOptions) -> TaskResult
         result.detail = format!("config failed: {e:#}");
         return result;
     }
-    let mut computer = X11Computer::new(sandbox.display.clone());
+    let mut computer = match X11Computer::new(sandbox.display.clone()) {
+        Ok(computer) => computer,
+        Err(e) => {
+            result.detail = format!("display failed: {e:#}");
+            return result;
+        }
+    };
     computer.env = sandbox.env();
     computer.prefix = sandbox.prefix.clone();
     let config = AgentConfig {

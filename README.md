@@ -10,6 +10,7 @@ works the mouse and keyboard until it is done.
 - **Voice:** AssemblyAI text-to-speech, model `assemblyai-tts-1-1`
   (AssemblyAI-TTS-1.1).
 - **Hands:** macOS (CoreGraphics events) for the demo, X11 for the benchmark.
+  The mouse and keyboard go through the same `enigo` code on both.
 
 It is a command-line tool. There is no Mac app: the terminal you run it from
 is what macOS grants the permissions to.
@@ -176,6 +177,21 @@ Things that turned out to matter:
   every time. A chained action is skipped if the spot it acts on has changed
   since the model looked (a dialog over it). `CUA_MAX_ACTIONS=1` turns
   chaining off.
+- **Switching windows.** `switch_window` brings an open window to the front
+  by part of its title (`wmctrl` on Linux, System Events on a Mac), instead
+  of `open_app`, which can start a second copy. It made no measurable
+  difference to the score (61 of 64 multi-app runs against 60 of 63) and
+  worked every time it was used.
+- **Running scripts.** With `CUA_CODE=on` the model also gets `run_code`: a
+  shell script whose output comes back as text. It is **off by default**,
+  because a script can do anything your account can; `CUA_CODE=ask` shows
+  each script and waits for a yes. On the long tasks it changed nothing
+  (41 of 46 with it, 41 of 46 without), and where the model used it, it
+  sometimes did the task by script rather than in the application.
+- **Tried and removed.** A notebook the model could write to and always see:
+  it wrote to it in at most 4 of 45 runs, and the score was no better (34 and
+  37 of 46 against 41). Its Thought lines are kept for the whole task
+  already.
 - **Knowing when to quit.** Told only "say so if a task is impossible", it
   spent every step trying to force impossible tasks through (once by
   installing Bluetooth packages as root). It is now told to judge feasibility
@@ -272,7 +288,12 @@ Click accuracy, measured before the move to CoreWeave: 94.7% on mock screens
 at 1080p and 720p, 86.5% on mock screens at 2.5K to 4K, and 86% on real
 windows (icons 80%).
 
-One other model has been tried through the same prompt:
+Two other models have been tried through the same prompt.
+`qwen/qwen4-35b-a3b`, the open Qwen4 nearest in size, hit 26 of the same 40
+click targets on its best host (Alibaba; 21 on Modal, 10 on Makora) and
+passed 6 of the ten-task sample. It writes its calls as
+`<function=…><parameter=…>` tags, which the parser now reads, and several
+hosts strip the call out of the reply altogether.
 `xiaomi/mimo-v2.6-pro-ultraspeed` hit 1 of 40 real-window click targets
 (Qwen: 39 of 40) and passed 2 of a ten-task sample (Qwen: 10 of 10). It does
 not answer on the 0–1000 grid this prompt asks for, so that is a result
@@ -338,6 +359,7 @@ Useful while changing the agent:
 | `CUA_HISTORY_PIXELS`   | `1058400` for older screenshots; `0` keeps size  |
 | `CUA_EARLY_CALL`       | `1`: ask the model before the screen has settled |
 | `CUA_MAX_ACTIONS`      | `5` actions per reply; `1` turns chaining off    |
+| `CUA_CODE`             | unset: no scripts; `ask` or `on` (see above)     |
 | `CUA_STT_MODEL`        | `assemblyai-stt-3-7-realtime-agent`              |
 | `CUA_STT_URL`          | `wss://streaming.assemblyai.com/v3/ws`           |
 | `CUA_TTS_MODEL`        | `assemblyai-tts-1-1`                             |

@@ -43,6 +43,8 @@ pub struct AgentConfig {
     /// Ask the model about the first screenshot after an action while still
     /// waiting for the screen to settle (see `run_task`).
     pub early_call: bool,
+    /// Whether the model may run shell scripts.
+    pub code: CodeMode,
 }
 
 impl Default for AgentConfig {
@@ -60,6 +62,7 @@ impl Default for AgentConfig {
             home: std::env::var("HOME").ok(),
             max_actions: from_env("CUA_MAX_ACTIONS", 5).max(1) as usize,
             early_call: from_env("CUA_EARLY_CALL", 1) != 0,
+            code: CodeMode::from_env(),
         }
     }
 }
@@ -79,6 +82,45 @@ pub enum Outcome {
     MaxSteps,
     Cancelled,
     Error(String),
+}
+
+/// Whether the model has a `run_code` action. A script can do anything the
+/// user's account can, so it is off unless asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodeMode {
+    /// The model is not told about `run_code`, and a call to it is refused.
+    Off,
+    /// Each script is shown to the user, who must say yes before it runs.
+    Ask,
+    /// Scripts run without asking: for a sandbox, as in the benchmark.
+    On,
+}
+
+impl CodeMode {
+    /// `CUA_CODE`: `ask` or `on`; anything else, or nothing, is off.
+    pub fn from_env() -> Self {
+        match std::env::var("CUA_CODE").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+            "ask" => CodeMode::Ask,
+            "on" | "1" | "yes" => CodeMode::On,
+            _ => CodeMode::Off,
+        }
+    }
+}
+
+/// How long a script may run, and how much of its output the model is shown.
+const CODE_LIMIT: Duration = Duration::from_secs(60);
+const CODE_OUTPUT: usize = 4000;
+
+/// A script's output as the model is shown it: the start and the end of
+/// anything too long.
+fn clip_output(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= CODE_OUTPUT {
+        return text.to_string();
+    }
+    let half = CODE_OUTPUT / 2;
+    let (head, tail): (String, String) = (chars[..half].iter().collect(), chars[chars.len() - half..].iter().collect());
+    format!("{head}\n… ({} characters left out) …\n{tail}", chars.len() - CODE_OUTPUT)
 }
 
 #[derive(Debug, Clone)]
@@ -156,7 +198,7 @@ struct Turn {
     reply: String,
 }
 
-fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize) -> String {
+fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize, code: bool) -> String {
     let home_note = match home {
         Some(home) => {
             format!(" The user's home folder is {home}; folders such as Documents, Downloads, Desktop and Pictures are inside it.")
@@ -175,8 +217,8 @@ fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize) -> Stri
                     "thought": {"type": "string", "description": "Always first: what the screenshot shows, any values you must remember or add up (written out), and what this action is for."},
                     "action": {
                         "type": "string",
-                        "enum": ["key", "type", "mouse_move", "left_click", "left_click_drag", "right_click", "middle_click", "double_click", "triple_click", "scroll", "hscroll", "wait", "open_app", "ask_user", "terminate"],
-                        "description": "The action to perform:\n* `key`: Press the keys in `keys` together as one combination, e.g. [\"ctrl\", \"s\"] or [\"Return\"].\n* `type`: Type `text` on the keyboard into the focused element. \"\\n\" presses Enter.\n* `mouse_move`: Move the cursor to `coordinate`.\n* `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click`: Click at `coordinate`.\n* `left_click_drag`: Press at `start_coordinate`, drag to `coordinate`, release.\n* `scroll`, `hscroll`: Scroll the wheel at `coordinate` by `pixels` notches.\n* `wait`: Wait `time` seconds for something to finish.\n* `open_app`: Start the application named `app`, or open a file path or URL.\n* `ask_user`: Ask the user `question` and wait for the answer.\n* `terminate`: End the task and report its `status`."
+                        "enum": ["key", "type", "mouse_move", "left_click", "left_click_drag", "right_click", "middle_click", "double_click", "triple_click", "scroll", "hscroll", "wait", "open_app", "switch_window", "ask_user", "terminate"],
+                        "description": "The action to perform:\n* `key`: Press the keys in `keys` together as one combination, e.g. [\"ctrl\", \"s\"] or [\"Return\"].\n* `type`: Type `text` on the keyboard into the focused element. \"\\n\" presses Enter.\n* `mouse_move`: Move the cursor to `coordinate`.\n* `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click`: Click at `coordinate`.\n* `left_click_drag`: Press at `start_coordinate`, drag to `coordinate`, release.\n* `scroll`, `hscroll`: Scroll the wheel at `coordinate` by `pixels` notches.\n* `wait`: Wait `time` seconds for something to finish.\n* `open_app`: Start the application named `app`, or open a file path or URL.\n* `switch_window`: Bring a window that is already open to the front; `app` is part of its title or its application's name.\n* `ask_user`: Ask the user `question` and wait for the answer.\n* `terminate`: End the task and report its `status`."
                     },
                     "keys": {"type": "array", "description": "Keys for `key`, pressed together."},
                     "modifiers": {"type": "array", "description": "Optional, for clicks: keys held during the click, e.g. [\"shift\"] to extend a selection to the clicked point or [\"ctrl\"] to add to it."},
@@ -185,7 +227,7 @@ fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize) -> Stri
                     "start_coordinate": {"type": "array", "description": "[x, y] where `left_click_drag` starts."},
                     "pixels": {"type": "number", "description": "Wheel notches for `scroll`: positive scrolls up, negative scrolls down."},
                     "time": {"type": "number", "description": "Seconds for `wait`."},
-                    "app": {"type": "string", "description": "Application name, file path or URL for `open_app`."},
+                    "app": {"type": "string", "description": "Application name, file path or URL for `open_app`; part of the window title for `switch_window`."},
                     "question": {"type": "string", "description": "For `ask_user`: one short question the user can answer in a few words."},
                     "secret": {"type": "boolean", "description": "For `ask_user`: true when the answer is a password, one-time code or other credential, so it is never shown or logged."},
                     "status": {"type": "string", "enum": ["success", "failure"], "description": "For `terminate`."},
@@ -210,6 +252,22 @@ fn system_prompt(platform: &str, home: Option<&str>, max_actions: usize) -> Stri
         Value::Null
     };
     let mut tool = tool;
+    let code_rule = if code {
+        let shell = if platform == "macos" { "zsh-compatible sh on macOS" } else { "sh on Linux, with python3 available" };
+        tool["function"]["parameters"]["properties"]["action"]["enum"]
+            .as_array_mut()
+            .expect("the action list")
+            .insert(13, json!("run_code"));
+        let actions = &mut tool["function"]["parameters"]["properties"]["action"]["description"];
+        *actions = json!(format!(
+            "{}\n* `run_code`: Run the shell script in `code` and get back what it prints.",
+            actions.as_str().unwrap_or_default()
+        ));
+        tool["function"]["parameters"]["properties"]["code"] = json!({"type": "string", "description": "For `run_code`: a shell script. It runs in the home folder, without a terminal, and is stopped after 60 seconds."});
+        format!("\n- You can also run a shell script with run_code ({shell}); what it prints comes back as text with the next screenshot. Use it where a script is more exact than the mouse: reading a file's contents or exact values, calculating over data, finding files, checking that a file you saved holds what it should. It runs unseen, with no terminal: do not start applications or anything that waits for input with it (use open_app). Do not use it to change a document that is open in an application: change that in the application, and save there. When the task says to do something in a particular application or to show something on screen, do it there, not with a script.")
+    } else {
+        String::new()
+    };
     if !next_property.is_null() {
         tool["function"]["parameters"]["properties"]["next"] = next_property;
     }
@@ -225,6 +283,7 @@ For each function call, return a json object with function name and arguments wi
 - After each action you receive a new screenshot. Check that the last action did what you intended before going on; if it did not, try a different way instead of repeating it.\n\
 - Click a text field before typing into it. To replace existing text, select it first (triple_click or select-all) and then type.\n\
 - Prefer keyboard shortcuts and typing exact paths or names over long mouse sequences when they are reliable.\n\
+- To go back to a window that is already open, use switch_window with part of its title rather than open_app (which may start a second copy) or hunting for it on screen.{code_rule}\n\
 - Changes to an existing file or setting only count once saved or applied; a file must end up exactly where the task says, with the requested name and format. Do not save a new, untitled document unless the task asks for it to be saved.\n\
 - Do exactly what the task asks and nothing more. Dismiss dialogs that are in the way.\n\
 - You only see the last few screenshots; older ones are removed. When the screen shows information you will need later (values to copy, a list of people, numbers to add up), write all of it out in full in your Thought at that moment, and work from those notes afterwards.\n\
@@ -475,7 +534,13 @@ pub fn execute(computer: &mut dyn Computer, action: &Action) -> Result<()> {
             std::thread::sleep(Duration::from_millis(1500));
             Ok(())
         }
-        Action::Terminate { .. } | Action::AskUser { .. } => Ok(()),
+        Action::SwitchWindow { name } => {
+            computer.focus_window(name)?;
+            std::thread::sleep(Duration::from_millis(300));
+            Ok(())
+        }
+        // Handled by the caller, which needs the answer or the output.
+        Action::Terminate { .. } | Action::AskUser { .. } | Action::RunCode { .. } => Ok(()),
     }
 }
 
@@ -513,7 +578,7 @@ pub async fn first_action(llm: &Llm, shot: &RgbImage, platform: &str, task: &str
         note: "This is the current screen.".to_string(),
         reply: String::new(),
     };
-    let messages = build_messages(&system_prompt(platform, None, AgentConfig::default().max_actions), task, &[turn], 1);
+    let messages = build_messages(&system_prompt(platform, None, AgentConfig::default().max_actions, false), task, &[turn], 1);
     Ok(decide(&llm.complete(&messages).await?))
 }
 
@@ -557,6 +622,8 @@ fn describe(action: &Action) -> String {
         Action::Hold { keys, down } => format!("{} {}", if *down { "hold" } else { "release" }, keys.join("+")),
         Action::Wait { seconds } => format!("wait {seconds}s"),
         Action::Open { target } => format!("open {target:?}"),
+        Action::SwitchWindow { name } => format!("switch to window {name:?}"),
+        Action::RunCode { code } => format!("run {:?}", crate::llm::snippet(code)),
         Action::AskUser { question, .. } => format!("ask {question:?}"),
         Action::Terminate { success, answer } => match (success, answer) {
             (true, Some(a)) => format!("done, answer {a:?}"),
@@ -577,7 +644,7 @@ pub async fn run_task(
 ) -> RunResult {
     let started = Instant::now();
     let mut result = RunResult { outcome: Outcome::MaxSteps, steps: 0, seconds: 0.0, prompt_tokens: 0, completion_tokens: 0 };
-    let system = system_prompt(computer.platform(), config.home.as_deref(), config.max_actions);
+    let system = system_prompt(computer.platform(), config.home.as_deref(), config.max_actions, config.code != CodeMode::Off);
     let mut turns: Vec<Turn> = Vec::new();
     let mut log: Vec<Value> = Vec::new();
     let mut note = "This is the current screen.".to_string();
@@ -904,6 +971,50 @@ pub async fn run_task(
                 ran.push(action.clone());
                 break;
             }
+            if let Action::RunCode { code } = action {
+                let allowed = match config.code {
+                    CodeMode::Off => false,
+                    CodeMode::On => true,
+                    CodeMode::Ask => {
+                        eprintln!("⚠️  The agent wants to run this script:\n{code}");
+                        let reply = ask.ask("May I run the script shown on the terminal? Say yes or no.", false).await;
+                        reply.is_some_and(|r| {
+                            matches!(
+                                r.trim().trim_end_matches('.').to_ascii_lowercase().as_str(),
+                                "y" | "yes" | "yeah" | "yep" | "ok" | "okay" | "sure"
+                            )
+                        })
+                    }
+                };
+                if cancel.load(Ordering::Relaxed) {
+                    log.push(entry);
+                    break 'steps Outcome::Cancelled;
+                }
+                if !allowed {
+                    failure = Some(
+                        "Your script was not run: running scripts is not allowed here. Do this with the mouse and keyboard instead.".into(),
+                    );
+                    break;
+                }
+                // A secret may not go into a script: its text is logged.
+                match computer.run_code(code, CODE_LIMIT) {
+                    Ok(output) => {
+                        let output = scrub(&clip_output(&output), &secrets);
+                        entry["output"] = json!(output);
+                        if config.verbose {
+                            eprintln!("       ⇠ {}", crate::llm::snippet(&output));
+                        }
+                        answered = Some(if output.is_empty() {
+                            " Your script ran and printed nothing.".into()
+                        } else {
+                            format!(" Your script printed:\n{output}")
+                        });
+                    }
+                    Err(e) => failure = Some(format!("Your script could not be run: {e:#}.")),
+                }
+                ran.push(action.clone());
+                break;
+            }
             let result = execute(computer, &with_secrets(action, &secrets));
             ran.push(action.clone());
             // A key the model holds stays down for one action only: a forgotten
@@ -1112,6 +1223,21 @@ mod tests {
         let mut c = a.clone();
         c.put_pixel(200, 500, image::Rgb([240, 240, 240]));
         assert_eq!(changed_near(&a, &c, (200.0, 500.0)), 0.0);
+    }
+
+    #[test]
+    fn scripts_are_offered_only_when_allowed() {
+        assert!(!system_prompt("linux", None, 5, false).contains("run_code"));
+        let with = system_prompt("linux", None, 5, true);
+        assert!(with.contains("\"run_code\"") && with.contains("`run_code`: Run the shell script"));
+    }
+
+    #[test]
+    fn long_output_keeps_both_ends() {
+        let long = format!("start{}end", "x".repeat(3 * CODE_OUTPUT));
+        let shown = clip_output(&long);
+        assert!(shown.starts_with("start") && shown.ends_with("end") && shown.chars().count() < CODE_OUTPUT + 100);
+        assert_eq!(clip_output("short"), "short");
     }
 
     #[test]

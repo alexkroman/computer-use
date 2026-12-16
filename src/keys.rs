@@ -113,46 +113,6 @@ pub fn parse_combo(keys: &[String]) -> Result<Vec<KeyTok>, String> {
     Ok(out)
 }
 
-/// The xdotool name for a key.
-pub fn xdotool_name(key: KeyTok) -> String {
-    match key {
-        KeyTok::Ctrl => "ctrl".into(),
-        KeyTok::Alt => "alt".into(),
-        KeyTok::Shift => "shift".into(),
-        KeyTok::Meta => "super".into(),
-        KeyTok::Enter => "Return".into(),
-        KeyTok::Tab => "Tab".into(),
-        KeyTok::Esc => "Escape".into(),
-        KeyTok::Backspace => "BackSpace".into(),
-        KeyTok::Delete => "Delete".into(),
-        KeyTok::Space => "space".into(),
-        KeyTok::Up => "Up".into(),
-        KeyTok::Down => "Down".into(),
-        KeyTok::Left => "Left".into(),
-        KeyTok::Right => "Right".into(),
-        KeyTok::Home => "Home".into(),
-        KeyTok::End => "End".into(),
-        KeyTok::PageUp => "Prior".into(),
-        KeyTok::PageDown => "Next".into(),
-        KeyTok::F(n) => format!("F{n}"),
-        KeyTok::Char(c) => match c {
-            '+' => "plus".into(),
-            '-' => "minus".into(),
-            '.' => "period".into(),
-            ',' => "comma".into(),
-            '/' => "slash".into(),
-            '=' => "equal".into(),
-            ';' => "semicolon".into(),
-            '\'' => "apostrophe".into(),
-            '[' => "bracketleft".into(),
-            ']' => "bracketright".into(),
-            '\\' => "backslash".into(),
-            '`' => "grave".into(),
-            c => c.to_string(),
-        },
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,12 +157,5 @@ mod tests {
     fn rejects_unknown_names() {
         assert!(parse_combo(&["hyperdrive".to_string()]).is_err());
         assert!(parse_combo(&[]).is_err());
-    }
-
-    #[test]
-    fn xdotool_names() {
-        assert_eq!(xdotool_name(KeyTok::PageDown), "Next");
-        assert_eq!(xdotool_name(KeyTok::Meta), "super");
-        assert_eq!(xdotool_name(KeyTok::Char('a')), "a");
     }
 }
