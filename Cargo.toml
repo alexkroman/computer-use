@@ -8,6 +8,7 @@ description = "Voice-driven computer-use agent (Qwen via OpenRouter + AssemblyAI
 anyhow = "1"
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
+fast_image_resize = { version = "5", features = ["image"] }
 futures-util = "0.3"
 hound = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

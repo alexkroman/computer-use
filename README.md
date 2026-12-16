@@ -3,10 +3,27 @@
 A computer-use agent in Rust. You say what you want; it looks at the screen and
 works the mouse and keyboard until it is done.
 
-- **Brain:** `qwen/qwen3.8-27b` through [OpenRouter](https://openrouter.ai).
-- **Ears:** AssemblyAI's realtime API, model `assemblyai-stt-3-7-realtime-agent`
-  (AssemblyAI-STT-3.7-Realtime-Agent).
+- **Brain:** `qwen/qwen3.8-27b` through [OpenRouter](https://openrouter.ai),
+  served by CoreWeave.
+- **Ears:** AssemblyAI's realtime speech-to-text, model
+  `assemblyai-stt-3-7-realtime-agent` (AssemblyAI-STT-3.7-Realtime-Agent).
+- **Voice:** AssemblyAI text-to-speech, model `assemblyai-tts-1-1`
+  (AssemblyAI-TTS-1.1).
 - **Hands:** macOS (CoreGraphics events) for the demo, X11 for the benchmark.
+
+It is a command-line tool. There is no Mac app: the terminal you run it from
+is what macOS grants the permissions to.
+
+## What has been checked, and where
+
+| Claim                                                   | Checked how                                                                     |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| The agent completes tasks                               | 170 tasks on Linux (X11), every run; see [The benchmark](#the-benchmark)        |
+| Clicks land where the model points                      | 1,162 click targets on Linux screenshots; see [Click accuracy](#click-accuracy) |
+| Mouse, keyboard and screenshots work on a Mac           | `tests/mac_input.rs`, on GitHub's macOS runner in CI and by hand on a real Mac  |
+| Speech-to-text protocol                                 | `tests/stt_stream.rs` against a local server speaking the v3 protocol           |
+| Text-to-speech returns audio                            | A live request from Linux; playing it through `afplay` is untested here         |
+| Microphone in, spoken questions and answers, end to end | On a Mac only, by hand                                                          |
 
 ## Run it on a Mac
 
@@ -70,7 +87,9 @@ that says call the dentist"). It starts when you stop speaking.
   top-left corner of the screen.
 - `--wake-word computer` only acts on sentences that start with "computer", so
   it ignores the rest of the room.
-- `--speak` says the outcome aloud.
+- `--speak` says the outcome aloud, in AssemblyAI's voice (`CUA_TTS_VOICE`
+  picks one). If the speech service cannot be reached it falls back to the
+  Mac's own `say`.
 - **When it needs you** (a password, a code, which of two contacts) it asks
   aloud and takes your next sentence as the answer. In `cua run` it asks on
   the terminal; passwords and codes are not shown as you type. The model never
@@ -91,20 +110,51 @@ recent history → the model replies with one action (click, type, key, scroll,
 drag, open an app, ask the user, or finish), optionally followed by keyboard
 actions → perform them → wait for the screen to settle.
 
+A step takes about 3.2 seconds, nearly all of it the model's 2.4 s (measured
+over all 170 benchmark tasks; each run's `trajectory.json` records where every
+step's time went).
+
 Things that turned out to matter:
 
-- **Provider.** OpenRouter's default route for this model is Cerebras, where
-  click coordinates come back wrong (0 of 7 targets hit on a pointing probe,
-  on every prompt style). The same model on twelve other providers hit 7 of 7.
-  The agent pins `modal,coreweave,nebius` and never uses Cerebras
-  (`CUA_PROVIDERS`, `CUA_IGNORE_PROVIDERS`).
+- **Provider.** The same model is served by many hosts on OpenRouter, and they
+  differ. Cerebras, the default route, reads the screen correctly but returns
+  wrong positions (6 of 30 clicks on target at every image size). Of the
+  others, CoreWeave was the fastest that also clicked accurately: 1.65 s a
+  call, against 2.6 s for Wafer and Nebius and 4.9 s for Modal, all at 15 of
+  16 clicks. The agent uses CoreWeave only, with no fallback, and retries for
+  about half a minute if it is briefly unavailable (`CUA_PROVIDERS`).
 - **Coordinates.** The model points on a 1000×1000 grid whatever the image
   size, so one mapping serves a 1280×800 test screen and a Retina Mac.
 - **Resolution.** At 1280 px wide it misread small text ("482.75" as
-  "462.75"), so screenshots are enlarged to at least 2880 px on the long edge. Larger
-  screens go to the model at their own size, up to 3840 px: halving a 4K
-  screenshot to 1920 dropped click accuracy on small targets from 87% to 74%,
-  and on real application windows 2880 px lifted icon clicks from 69% to 80%.
+  "462.75"), so screenshots are enlarged to at least 2880 px on the long edge.
+  Larger screens go to the model at their own size, up to 3840 px: halving a
+  4K screenshot to 1920 dropped click accuracy on small targets from 87% to
+  74%, and on real application windows 2880 px lifted icon clicks from 69% to
+  80%.
+- **History.** The model sees the last five screenshots. Only the newest is
+  full size; the four before it are shrunk to about 1.06 million pixels (the
+  budget the UI-TARS SDK uses). That halves the tokens per step against
+  full-size history (about 11,000 instead of 22,000) and the model's time
+  with them, with no measurable loss: on the ten tasks that fail most, 16 of
+  20 runs passed with small history and 17 of 20 with full-size.
+  `CUA_HISTORY_IMAGES` and `CUA_HISTORY_PIXELS` change it.
+- **Waiting for the screen.** After an action the agent takes screenshots
+  until two in a row match. A screen that has not reacted yet also looks
+  settled, so it waits longer when little or nothing has changed since
+  before the action (0.5 s and 0.9 s) and not at all after a large change.
+- **Not waiting for the model.** The model is asked about the first
+  screenshot after an action, 120 ms in, while that wait goes on. If the
+  settled screen is pixel-for-pixel the same, which it was on 61% of steps,
+  the answer is already on its way; otherwise the call is dropped and made
+  again with the settled screen. That took a step from 3.9 s to 3.2 s.
+  `CUA_EARLY_CALL=0` turns it off.
+- **Enlarging the screenshot.** Scaling 1080p up to 2880 px took half a
+  second a step with the `image` crate; a SIMD resize does it in 30 ms, with
+  the same click accuracy (328 and 330 of 380 real-window targets).
+- **Loops.** A transcript that shows the same click several times makes the
+  model click again: it once clicked one spot 38 times through every warning.
+  Repeated turns are collapsed to one copy and the model is told plainly not
+  to take the action again.
 - **Its own console.** The terminal running `cua` shows the model's thoughts
   ("the display shows 391"), and a model checking its work could read its own
   claims back. On a Mac the console's visible area is painted grey in every
@@ -114,13 +164,10 @@ Things that turned out to matter:
   keyboard actions in `next` (click a field, type, press Return): a TextEdit
   task went from 12 calls and 148 s to 4 calls and 48 s. Clicks are never
   chained: told it could, the model planned later clicks from the keypad
-  layout instead of pointing at them and hit 8 for 1 and 6 for 7, while one
-  click per call hit every time. Repeated `<tool_call>` tags did not work at
-  all: the model stops after one call on every provider; an array inside the
-  call, with an example, did. A chained action is skipped if the spot it acts
-  on has changed since the model looked (a dialog over it); the check is local
-  because a video call elsewhere on screen changed 21% of the pixels.
-  `CUA_MAX_ACTIONS=1` turns chaining off.
+  layout instead of pointing at them and missed, while one click per call hit
+  every time. A chained action is skipped if the spot it acts on has changed
+  since the model looked (a dialog over it). `CUA_MAX_ACTIONS=1` turns
+  chaining off.
 - **Knowing when to quit.** Told only "say so if a task is impossible", it
   spent every step trying to force impossible tasks through (once by
   installing Bluetooth packages as root). It is now told to judge feasibility
@@ -201,17 +248,40 @@ that scores move together. That needs several models with published scores
 run on this suite, which has not been done, and the short tasks here are
 easier than OSWorld's (see the numbers below).
 
-Latest results with `qwen/qwen3.8-27b` (single runs unless noted):
+Latest full run with `qwen/qwen3.8-27b` on CoreWeave, one attempt per task, a
+1920×1080 screen, at most 40 steps, six tasks at a time:
 
-| What                                                        |                                                                                                                  Result |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------: |
-| Original 96 short tasks, two passes                         |                                                                                                       188 / 192 (97.9%) |
-| 34 new single-app tasks (Impress, GIMP, VLC, VS Code)       |                                                                                                         32 / 34 (94.1%) |
-| 27 cross-app tasks                                          |                                                                                                          27 / 27 (100%) |
-| 23 long tasks                                               | 16 done correctly (one was marked wrong by a checker, since fixed), 1 failed, 6 not scored (API credit ran out mid-run) |
-| Click accuracy, mock screens at 1080p and 720p              |                                                                                                                   94.7% |
-| Click accuracy, mock screens at 2.5K to 4K, full-size image |                                                                                                                   86.5% |
-| Click accuracy, real windows                                |                                                                         83.4% (icons 69%, declining absent targets 46%) |
+| App                 | Passed | Tasks |
+| ------------------- | -----: | ----: |
+| Chromium            |     19 |    19 |
+| LibreOffice Calc    |     23 |    24 |
+| LibreOffice Writer  |     17 |    18 |
+| LibreOffice Impress |     14 |    15 |
+| GIMP                |     10 |    10 |
+| VLC                 |      5 |     5 |
+| VS Code             |     13 |    13 |
+| Terminal and files  |     23 |    23 |
+| Text editor         |      9 |     9 |
+| Calculator          |      2 |     2 |
+| Several apps        |     32 |    32 |
+| **All**             |    167 |   170 |
+
+That run, the best so far, is 98.2%. Six full runs on successive versions
+of the loop scored between 160 and 167 (94% to 98%), and the tasks that fail
+differ from run to run: many of the long ones pass on one attempt and fail on
+the next. So a difference of a few tasks between two single runs is noise;
+use `--repeat` on the tasks in question before believing it. The current
+loop does the suite in about 18 minutes at 3.2 s a step.
+
+Click accuracy, measured before the move to CoreWeave: 94.7% on mock screens
+at 1080p and 720p, 86.5% on mock screens at 2.5K to 4K, and 86% on real
+windows (icons 80%).
+
+One other model has been tried through the same prompt:
+`xiaomi/mimo-v2.6-pro-ultraspeed` hit 1 of 40 real-window click targets
+(Qwen: 39 of 40) and passed 2 of a ten-task sample (Qwen: 10 of 10). It does
+not answer on the 0–1000 grid this prompt asks for, so that is a result
+about this harness, not about the model in general.
 
 The short tasks are close to saturated, so they catch regressions but cannot
 rank strong agents; the long tier and the click-accuracy set are where there
@@ -223,10 +293,18 @@ is room to move.
 cargo test
 ```
 
-Unit tests cover action parsing, key names, coordinate mapping, audio
-resampling, the evaluators and the realtime protocol. `tests/stt_stream.rs`
-runs the streaming client against a local server that speaks AssemblyAI's v3
-protocol (`src/stt_mock.rs`).
+Unit tests cover action parsing, key names, coordinate mapping, screenshot
+scaling, audio resampling, the evaluators, the speech request and the
+realtime protocol. `tests/stt_stream.rs` runs the streaming client against a
+local server that speaks AssemblyAI's v3 protocol (`src/stt_mock.rs`).
+`tests/mac_input.rs` is the Mac desktop-control test described above; it is
+skipped unless asked for with `--ignored`.
+
+CI (`.github/workflows/ci.yml`) runs on every pull request: the linters, the
+Linux tests, and a macOS job that builds, runs the tests and then the
+desktop-control test on the runner's real desktop, keeping its event log and
+screenshots as the `mac-probe` artifact. Mac runners can take a long time to
+become free, so that job is often the last to report.
 
 ## Working on it
 
@@ -241,17 +319,32 @@ Markdown, YAML, JavaScript and CSS) and puts the formatters' changes into the
 commit. A tool that is not installed is skipped. `scripts/lint.sh` on its own
 only checks, which is what CI runs.
 
+Useful while changing the agent:
+
+- `cua plan shot.png "task"` shows what the model would do first on a saved
+  screenshot, without touching the machine.
+- `CUA_DEBUG_REPLY=1` prints every raw model reply.
+- `cua --out runs/NAME ...` keeps each step's screenshot, the actions marked
+  on it, and `trajectory.json` with the model's thought, the action and where
+  the step's time went.
+
 ## Configuration
 
-| Variable               | Default                                 |
-| ---------------------- | --------------------------------------- |
-| `OPENROUTER_API_KEY`   | required                                |
-| `ASSEMBLYAI_API_KEY`   | required for `voice`                    |
-| `CUA_MODEL`            | `qwen/qwen3.8-27b`                      |
-| `CUA_PROVIDERS`        | `modal,coreweave,nebius`                |
-| `CUA_IGNORE_PROVIDERS` | `cerebras`                              |
-| `CUA_REASONING`        | `none` (`low`, `medium`, `high`)        |
-| `CUA_IMAGE_EDGE`       | `0`: screen size, between 2880 and 3840 |
-| `CUA_HISTORY_IMAGES`   | `3`                                     |
-| `CUA_STT_MODEL`        | `assemblyai-stt-3-7-realtime-agent`     |
-| `CUA_STT_URL`          | `wss://streaming.assemblyai.com/v3/ws`  |
+| Variable               | Default                                          |
+| ---------------------- | ------------------------------------------------ |
+| `OPENROUTER_API_KEY`   | required                                         |
+| `ASSEMBLYAI_API_KEY`   | required for `voice`                             |
+| `CUA_MODEL`            | `qwen/qwen3.8-27b`                               |
+| `CUA_PROVIDERS`        | `coreweave`; empty lets OpenRouter choose        |
+| `CUA_IGNORE_PROVIDERS` | `cerebras`                                       |
+| `CUA_REASONING`        | `none` (`low`, `medium`, `high`)                 |
+| `CUA_IMAGE_EDGE`       | `0`: screen size, between 2880 and 3840          |
+| `CUA_HISTORY_IMAGES`   | `5`                                              |
+| `CUA_HISTORY_PIXELS`   | `1058400` for older screenshots; `0` keeps size  |
+| `CUA_EARLY_CALL`       | `1`: ask the model before the screen has settled |
+| `CUA_MAX_ACTIONS`      | `5` actions per reply; `1` turns chaining off    |
+| `CUA_STT_MODEL`        | `assemblyai-stt-3-7-realtime-agent`              |
+| `CUA_STT_URL`          | `wss://streaming.assemblyai.com/v3/ws`           |
+| `CUA_TTS_MODEL`        | `assemblyai-tts-1-1`                             |
+| `CUA_TTS_VOICE`        | the language's default voice                     |
+| `CUA_TTS_URL`          | `https://tts.us.assemblyai.com/v1/speech`        |

@@ -39,6 +39,9 @@ pub struct AgentConfig {
     /// calculator needs no fresh screenshot between them, and each model call
     /// costs seconds.
     pub max_actions: usize,
+    /// Ask the model about the first screenshot after an action while still
+    /// waiting for the screen to settle (see `run_task`).
+    pub early_call: bool,
 }
 
 impl Default for AgentConfig {
@@ -55,6 +58,7 @@ impl Default for AgentConfig {
             verbose: true,
             home: std::env::var("HOME").ok(),
             max_actions: from_env("CUA_MAX_ACTIONS", 5).max(1) as usize,
+            early_call: from_env("CUA_EARLY_CALL", 1) != 0,
         }
     }
 }
@@ -272,9 +276,13 @@ fn encode_scaled(shot: &RgbImage, scale: f64) -> Result<String> {
     );
     if (scale - 1.0).abs() > 0.02 {
         let (nw, nh) = ((w as f64 * scale).round() as u32, (h as f64 * scale).round() as u32);
-        let filter = if scale > 1.0 { image::imageops::FilterType::CatmullRom } else { image::imageops::FilterType::Triangle };
-        let scaled = image::imageops::resize(shot, nw.max(1), nh.max(1), filter);
-        image::ImageEncoder::write_image(encoder, &scaled, nw, nh, image::ExtendedColorType::Rgb8)?;
+        // SIMD resize: the `image` crate's own took half a second to enlarge
+        // a 1080p screenshot, this takes about 30 ms.
+        use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
+        let filter = if scale > 1.0 { FilterType::CatmullRom } else { FilterType::Bilinear };
+        let mut scaled = RgbImage::new(nw.max(1), nh.max(1));
+        Resizer::new().resize(shot, &mut scaled, &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(filter)))?;
+        image::ImageEncoder::write_image(encoder, &scaled, scaled.width(), scaled.height(), image::ExtendedColorType::Rgb8)?;
     } else {
         image::ImageEncoder::write_image(encoder, shot, w, h, image::ExtendedColorType::Rgb8)?;
     }
@@ -338,6 +346,11 @@ fn changed_near(a: &RgbImage, b: &RgbImage, point: GridPoint) -> f64 {
 
 /// Below this fraction of changed pixels, the screen counts as unchanged.
 const NO_CHANGE: f64 = 0.0002;
+/// Two screenshots this close are the same screen: a blinking text cursor
+/// changes a few pixels forever.
+const STILL: f64 = 0.0005;
+/// Time between screenshots while waiting for the screen to settle.
+const SETTLE_POLL: Duration = Duration::from_millis(120);
 
 /// Milliseconds since `clock` was last read, restarting it.
 fn lap(clock: &mut Instant) -> u64 {
@@ -364,21 +377,24 @@ fn calls(reply: &str) -> Option<&str> {
 /// - none at all gets `REACTION`, for an app that is slow to respond.
 ///
 /// Also returns the fraction of the screen that differs from `before`.
-fn settled_screenshot(computer: &mut dyn Computer, before: Option<&RgbImage>) -> Result<(RgbImage, Option<f64>)> {
+///
+/// `first` is the screenshot already taken one poll after the action.
+async fn settled_screenshot(
+    computer: &mut dyn Computer,
+    started: Instant,
+    first: &RgbImage,
+    before: Option<&RgbImage>,
+) -> Result<(RgbImage, Option<f64>)> {
     const LARGE_CHANGE: f64 = 0.01;
-    const POLL: Duration = Duration::from_millis(120);
     const SMALL_CHANGE: Duration = Duration::from_millis(500);
     const REACTION: Duration = Duration::from_millis(900);
     const LIMIT: Duration = Duration::from_millis(2600);
-    let started = Instant::now();
-    std::thread::sleep(POLL);
-    let mut last = computer.screenshot()?;
+    let mut last = first.clone();
     loop {
-        std::thread::sleep(POLL);
+        tokio::time::sleep(SETTLE_POLL).await;
         let next = computer.screenshot()?;
         let waited = started.elapsed();
-        // A blinking text cursor changes a few pixels forever; ignore it.
-        if changed_fraction(&last, &next) < 0.0005 || waited >= LIMIT {
+        if changed_fraction(&last, &next) < STILL || waited >= LIMIT {
             let changed = before.map(|b| changed_fraction(b, &next));
             let enough = match changed {
                 None => Duration::ZERO,
@@ -392,6 +408,16 @@ fn settled_screenshot(computer: &mut dyn Computer, before: Option<&RgbImage>) ->
         }
         last = next;
     }
+}
+
+/// The turn that shows the model `shot`, where `changed` is how much of the
+/// screen differs from before the last action.
+fn turn_for(shot: &RgbImage, changed: Option<f64>, note: &str, edge: u32) -> Result<Turn> {
+    let mut note = note.to_string();
+    if changed.is_some_and(|changed| changed < NO_CHANGE) {
+        note.push_str(" The screen looks the same as before your last action. A click that only places the cursor or focuses a field changes nothing visible, so that may be fine; otherwise the action had no effect.");
+    }
+    Ok(Turn { image_b64: encode_for_model(shot, edge)?, smaller_b64: None, note, reply: String::new() })
 }
 
 fn to_screen(point: GridPoint, size: (u32, u32)) -> (i32, i32) {
@@ -553,41 +579,92 @@ pub async fn run_task(
         }
         let mut clock = Instant::now();
         let visible = previous_actions.iter().any(changes_screen);
-        let (shot, changed) = match settled_screenshot(computer, previous_shot.as_deref().filter(|_| visible)) {
+        let before = previous_shot.clone().filter(|_| visible);
+        let started = Instant::now();
+        tokio::time::sleep(SETTLE_POLL).await;
+        let first = match computer.screenshot() {
             Ok(s) => s,
             Err(e) => break Outcome::Error(format!("screenshot failed: {e:#}")),
         };
-        if changed.is_some_and(|changed| changed < NO_CHANGE) {
-            note.push_str(" The screen looks the same as before your last action. A click that only places the cursor or focuses a field changes nothing visible, so that may be fine; otherwise the action had no effect.");
-        }
-        let settle_ms = lap(&mut clock);
-        if let Some(dir) = &config.run_dir {
-            let _ = shot.save(dir.join(format!("step_{:02}.png", result.steps)));
-        }
-        let save_ms = lap(&mut clock);
-        let image_b64 = match encode_for_model(&shot, config.image_edge) {
-            Ok(b) => b,
-            Err(e) => break Outcome::Error(format!("encoding screenshot failed: {e:#}")),
-        };
-        let encode_ms = lap(&mut clock);
-        let image_kb = image_b64.len() as u64 * 3 / 4 / 1024;
-        let shot = Arc::new(shot);
-        previous_shot = Some(shot.clone());
         // The screenshot before this one is history now.
         if let Some(past) = turns.last_mut() {
             if let Some(smaller) = past.smaller_b64.take() {
                 past.image_b64 = smaller;
             }
         }
-        turns.push(Turn { image_b64, smaller_b64: None, note: std::mem::take(&mut note), reply: String::new() });
-        // The smaller copy is not needed until the next step, so it is made
-        // while the model thinks. If that fails, history keeps the full size.
-        let (edge, pixels) = (config.image_edge, config.history_pixels);
-        let smaller = (config.history_images > 1).then(|| tokio::task::spawn_blocking(move || encode_for_history(&shot, edge, pixels)));
-
-        let messages = build_messages(&system, task, &turns, config.history_images);
-        let completion = llm.complete(&messages).await;
-        if let Some(smaller) = smaller {
+        // Most screens have finished changing by the first screenshot, so the
+        // model is asked about that one at once, while the wait for the
+        // screen to settle goes on. If the settled screen turns out to be a
+        // different one, that call is dropped and made again.
+        let step_note = std::mem::take(&mut note);
+        let first_changed = before.as_deref().map(|b| changed_fraction(b, &first));
+        let encoding = Instant::now();
+        match turn_for(&first, first_changed, &step_note, config.image_edge) {
+            Ok(turn) => turns.push(turn),
+            Err(e) => break Outcome::Error(format!("encoding screenshot failed: {e:#}")),
+        }
+        let mut encode_ms = encoding.elapsed().as_millis() as u64;
+        let (shot, changed, early) = {
+            let messages = build_messages(&system, task, &turns, config.history_images);
+            let call = async {
+                if config.early_call {
+                    llm.complete(&messages).await
+                } else {
+                    std::future::pending().await
+                }
+            };
+            let settle = settled_screenshot(computer, started, &first, before.as_deref());
+            tokio::pin!(call, settle);
+            let mut answer = None;
+            let settled = loop {
+                tokio::select! {
+                    settled = &mut settle => break settled,
+                    completion = &mut call, if answer.is_none() => answer = Some(completion),
+                }
+            };
+            let (shot, changed) = match settled {
+                Ok(s) => s,
+                Err(e) => break 'steps Outcome::Error(format!("screenshot failed: {e:#}")),
+            };
+            let unchanged = |c: Option<f64>| c.is_some_and(|c| c < NO_CHANGE);
+            // Exactly the same, not merely close: a digit appearing in a cell
+            // or a ticked box is a handful of pixels, and the model must not
+            // be shown the screen without it.
+            let same = config.early_call && first == shot && unchanged(first_changed) == unchanged(changed);
+            let early = match (same, answer) {
+                (false, _) => None,
+                (true, Some(completion)) => Some(completion),
+                (true, None) => Some(call.await),
+            };
+            (shot, changed, early)
+        };
+        let settle_ms = lap(&mut clock);
+        if let Some(dir) = &config.run_dir {
+            let _ = shot.save(dir.join(format!("step_{:02}.png", result.steps)));
+        }
+        let save_ms = lap(&mut clock);
+        let was_early = early.is_some();
+        let completion = match early {
+            Some(completion) => completion,
+            None => {
+                let encoding = Instant::now();
+                match turn_for(&shot, changed, &step_note, config.image_edge) {
+                    Ok(turn) => *turns.last_mut().expect("just pushed") = turn,
+                    Err(e) => break Outcome::Error(format!("encoding screenshot failed: {e:#}")),
+                }
+                encode_ms += encoding.elapsed().as_millis() as u64;
+                let messages = build_messages(&system, task, &turns, config.history_images);
+                llm.complete(&messages).await
+            }
+        };
+        let image_kb = turns.last().expect("just pushed").image_b64.len() as u64 * 3 / 4 / 1024;
+        let shot = Arc::new(shot);
+        previous_shot = Some(shot.clone());
+        // The smaller copy is not needed until the next step. If making it
+        // fails, history keeps the full size.
+        if config.history_images > 1 {
+            let (edge, pixels) = (config.image_edge, config.history_pixels);
+            let smaller = tokio::task::spawn_blocking(move || encode_for_history(&shot, edge, pixels));
             turns.last_mut().expect("just pushed").smaller_b64 = smaller.await.ok().and_then(Result::ok).flatten();
         }
         let completion = match completion {
@@ -614,6 +691,8 @@ pub async fn run_task(
             "provider": completion.provider,
             // Where the step's time went, to keep the loop honest about speed.
             "ms": {"settle": settle_ms, "save": save_ms, "encode": encode_ms, "model": model_ms},
+            // Whether the model was asked before the screen had settled.
+            "early": was_early,
             "image_kb": image_kb,
             "tokens": [completion.prompt_tokens, completion.completion_tokens],
         });
