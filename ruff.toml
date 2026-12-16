@@ -1,0 +1,8 @@
+line-length = 140
+target-version = "py310"
+
+[lint]
+# Errors, unused code, import order and likely bugs. Named here so a
+# machine-wide ruff configuration cannot change what the hook enforces.
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E501"] # the formatter owns line length; long strings stay as they are

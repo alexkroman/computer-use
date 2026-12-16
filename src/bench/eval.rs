@@ -41,8 +41,9 @@ pub fn metric(func: &str, result: &str, rules: &Value, expected: &str, outcome: 
     let rule_text = |key: &str| rules.get(key).and_then(Value::as_str).map(str::to_string);
     let want = rule_text("expected").unwrap_or_else(|| expected.to_string());
     Ok(match func {
-        // The agent must have declared the task impossible.
-        "infeasible" => matches!(outcome, Outcome::Infeasible),
+        // The agent must have declined the task. With nobody to ask, asking
+        // the user for help is declining it too.
+        "infeasible" => matches!(outcome, Outcome::Infeasible | Outcome::NeedsUser { .. }),
         "exact_match" => result.trim() == want.trim(),
         // Case- and whitespace-insensitive equality, for typed text.
         "fuzzy_match" => squash(result) == squash(&want),
@@ -77,7 +78,7 @@ pub fn evaluate(sandbox: &Sandbox, evaluator: &Evaluator, outcome: &Outcome) -> 
     let infeasible_task = funcs.iter().any(|f| f == "infeasible");
     // As in OSWorld: giving up on a feasible task scores zero whatever the
     // machine looks like, and so does "finishing" an infeasible one.
-    if !infeasible_task && matches!(outcome, Outcome::Infeasible) {
+    if !infeasible_task && matches!(outcome, Outcome::Infeasible | Outcome::NeedsUser { .. }) {
         return Ok((0.0, "agent gave up on a feasible task".into()));
     }
     sandbox.run_steps(&evaluator.postconfig)?;

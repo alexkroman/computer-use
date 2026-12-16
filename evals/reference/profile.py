@@ -12,11 +12,11 @@ this repository's own grounding set and tasks are built to match, and that
 (`osworld-g`), showlab/macosworld, microsoft/WindowsAgentArena, and the
 ScreenSpot-v2 / ScreenSpot-Pro annotation files.
 """
+
 import argparse
 import collections
 import glob
 import json
-import math
 import statistics
 from pathlib import Path
 
@@ -35,7 +35,7 @@ def share(counter):
 
 def size_bucket(short_side, long_edge):
     ratio = short_side / long_edge
-    for name, low, high in zip(SIZE_NAMES, SIZE_EDGES, SIZE_EDGES[1:]):
+    for name, low, high in zip(SIZE_NAMES, SIZE_EDGES, SIZE_EDGES[1:], strict=False):
         if low <= ratio < high:
             return name
     return SIZE_NAMES[-1]
@@ -49,7 +49,10 @@ def summary(values):
     values = sorted(values)
     if not values:
         return {}
-    pick = lambda q: values[min(len(values) - 1, int(q * len(values)))]
+
+    def pick(q):
+        return values[min(len(values) - 1, int(q * len(values)))]
+
     return {"median": pick(0.5), "p10": pick(0.1), "p90": pick(0.9), "mean": round(statistics.mean(values), 2)}
 
 
@@ -72,8 +75,12 @@ def grounding(src):
         if row["box_type"] == "bbox":
             sizes[size_bucket(min(row["box_coordinates"][2:]), max(w, h))] += 1
     out["osworld-g"] = {
-        "items": len(rows), "resolution": share(res), "category": share(kinds), "target_size": share(sizes),
-        "element_types": share(types), "instruction_words": summary(lengths),
+        "items": len(rows),
+        "resolution": share(res),
+        "category": share(kinds),
+        "target_size": share(sizes),
+        "element_types": share(types),
+        "instruction_words": summary(lengths),
         "refusal_share": round(sum(r["box_type"] == "refusal" for r in rows) / len(rows), 4),
     }
 
@@ -91,8 +98,13 @@ def grounding(src):
         group[row["group"]] += 1
         lengths.append(words(row["instruction"]))
     out["screenspot-pro"] = {
-        "items": len(rows), "resolution": share(res), "ui_type": share(kinds), "platform": share(plat),
-        "app_group": share(group), "target_size": share(sizes), "instruction_words": summary(lengths),
+        "items": len(rows),
+        "resolution": share(res),
+        "ui_type": share(kinds),
+        "platform": share(plat),
+        "app_group": share(group),
+        "target_size": share(sizes),
+        "instruction_words": summary(lengths),
     }
 
     kinds, plat, lengths, n = collections.Counter(), collections.Counter(), [], 0
@@ -111,12 +123,118 @@ def grounding(src):
 CHECKER_FAMILY = [
     ("infeasible", ["infeasible"]),
     ("spreadsheet content/format", ["compare_table", "compare_csv", "compare_conference"]),
-    ("document content/format", ["docx", "compare_text_file", "diff_text_file", "compare_line_spacing", "is_first_line", "has_page_numbers", "contains_page_break", "check_tabstops", "evaluate_", "compare_font", "compare_subscript", "compare_numbered", "compare_highlighted", "compare_init", "compare_references", "compare_unique", "check_highlighted", "find_default_font", "compare_contains_image", "compare_insert_equation", "check_italic"]),
-    ("slides content/format", ["pptx", "slide", "presenter", "check_transition", "check_auto_saving", "check_image_stretch", "check_left_panel", "check_page_number"]),
-    ("pdf/image/media file", ["pdf", "image", "audio", "mp3", "video", "structure_sim", "saturation", "brightness", "contrast", "palette", "green_background", "triangle", "sharper", "resize", "textbox", "file_exists", "check_qt", "is_vlc", "check_global_key", "check_one_instance"]),
-    ("app or OS setting", ["settings", "config", "prefs", "gnome", "moved", "check_json", "is_extension", "check_thunderbird", "check_enabled_experiments", "is_cookie", "check_font_size", "is_added_to_steam", "is_in_vm", "check_python_file", "is_utc", "check_history", "is_shortcut", "check_html", "compare_python", "compare_zip", "compare_archive", "compare_answer", "is_expected_installed"]),
+    (
+        "document content/format",
+        [
+            "docx",
+            "compare_text_file",
+            "diff_text_file",
+            "compare_line_spacing",
+            "is_first_line",
+            "has_page_numbers",
+            "contains_page_break",
+            "check_tabstops",
+            "evaluate_",
+            "compare_font",
+            "compare_subscript",
+            "compare_numbered",
+            "compare_highlighted",
+            "compare_init",
+            "compare_references",
+            "compare_unique",
+            "check_highlighted",
+            "find_default_font",
+            "compare_contains_image",
+            "compare_insert_equation",
+            "check_italic",
+        ],
+    ),
+    (
+        "slides content/format",
+        [
+            "pptx",
+            "slide",
+            "presenter",
+            "check_transition",
+            "check_auto_saving",
+            "check_image_stretch",
+            "check_left_panel",
+            "check_page_number",
+        ],
+    ),
+    (
+        "pdf/image/media file",
+        [
+            "pdf",
+            "image",
+            "audio",
+            "mp3",
+            "video",
+            "structure_sim",
+            "saturation",
+            "brightness",
+            "contrast",
+            "palette",
+            "green_background",
+            "triangle",
+            "sharper",
+            "resize",
+            "textbox",
+            "file_exists",
+            "check_qt",
+            "is_vlc",
+            "check_global_key",
+            "check_one_instance",
+        ],
+    ),
+    (
+        "app or OS setting",
+        [
+            "settings",
+            "config",
+            "prefs",
+            "gnome",
+            "moved",
+            "check_json",
+            "is_extension",
+            "check_thunderbird",
+            "check_enabled_experiments",
+            "is_cookie",
+            "check_font_size",
+            "is_added_to_steam",
+            "is_in_vm",
+            "check_python_file",
+            "is_utc",
+            "check_history",
+            "is_shortcut",
+            "check_html",
+            "compare_python",
+            "compare_zip",
+            "compare_archive",
+            "compare_answer",
+            "is_expected_installed",
+        ],
+    ),
     ("browser state", ["url", "tab", "bookmark", "search", "is_expected", "check_direct_json_object", "is_gold_text"]),
-    ("generic text/list match", ["exact_match", "check_include_exclude", "check_list", "fuzzy", "literal_match", "match_in_list", "is_in_list", "check_accessibility_tree", "run_sqlite3", "check_csv", "compare_htmls", "compare_epub", "check_line_number", "compare_result_files"]),
+    (
+        "generic text/list match",
+        [
+            "exact_match",
+            "check_include_exclude",
+            "check_list",
+            "fuzzy",
+            "literal_match",
+            "match_in_list",
+            "is_in_list",
+            "check_accessibility_tree",
+            "run_sqlite3",
+            "check_csv",
+            "compare_htmls",
+            "compare_epub",
+            "check_line_number",
+            "compare_result_files",
+        ],
+    ),
 ]
 
 
@@ -155,9 +273,15 @@ def osworld_tasks(src):
             needs_answer += any(isinstance(r, dict) and r.get("type") in ("vm_terminal_output", "answer") for r in results)
     n = sum(domains.values())
     return {
-        "tasks": n, "domain": share(domains), "checker_family": share(families), "setup_step_types": share(setup),
-        "related_apps": share(apps), "instruction_words": summary(lengths), "setup_steps": summary(setup_steps),
-        "infeasible_share": round(infeasible / n, 4), "multi_checker_share": round(multi_metric / n, 4),
+        "tasks": n,
+        "domain": share(domains),
+        "checker_family": share(families),
+        "setup_step_types": share(setup),
+        "related_apps": share(apps),
+        "instruction_words": summary(lengths),
+        "setup_steps": summary(setup_steps),
+        "infeasible_share": round(infeasible / n, 4),
+        "multi_checker_share": round(multi_metric / n, 4),
         "starts_from_a_file_share": round(starts_with_file / n, 4),
     }
 

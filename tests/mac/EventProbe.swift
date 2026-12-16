@@ -73,7 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let frame = NSRect(
       x: windowFrame.x, y: screenHeight - windowFrame.y - windowFrame.h,
       width: windowFrame.w, height: windowFrame.h)
-    window = ProbeWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window = ProbeWindow(
+      contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
     window.level = .floating
     window.isOpaque = true
     window.hasShadow = false
@@ -89,7 +90,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ]
     NSEvent.addLocalMonitorForEvents(matching: mask) { event in
       var fields: [String: Any] = ["type": typeNames[event.type] ?? "other"]
-      let point = NSEvent.mouseLocation
+      // Where the event happened, not where the pointer is by the time it is
+      // handled: during a drag the pointer has already moved on.
+      var point = NSEvent.mouseLocation
+      if let window = event.window, event.type != .keyDown, event.type != .flagsChanged {
+        point = window.convertPoint(toScreen: event.locationInWindow)
+      }
       fields["x"] = point.x
       fields["y"] = screenHeight - point.y
       fields["mods"] = modifierNames(event.modifierFlags)
@@ -112,6 +118,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       log(fields)
       return event
+    }
+
+    // Focus changes explain keys that never arrive.
+    for (name, key) in [
+      (NSWindow.didBecomeKeyNotification, true), (NSWindow.didResignKeyNotification, false),
+    ] {
+      NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { _ in
+        log(["type": "focus", "key": key, "active": NSApp.isActive])
+      }
     }
 
     // Give the window server a moment to put the window on screen.

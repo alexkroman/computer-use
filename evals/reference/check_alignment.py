@@ -12,6 +12,7 @@ place where a result on our evals may not carry over.
 Exits non-zero when a property that is meant to match is further apart
 than --max-distance.
 """
+
 import argparse
 import collections
 import glob
@@ -22,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
-from profile import SIZE_NAMES, checker_family, share, size_bucket, summary, words  # noqa: E402
+from profile import SIZE_NAMES, checker_family, share, size_bucket, summary, words  # noqa: E402  (needs the path set above)
 
 
 def distance(a, b):
@@ -41,7 +42,16 @@ def table(title, ours, theirs, order=None):
 
 
 def own_grounding():
-    slices = collections.defaultdict(lambda: {"size": collections.Counter(), "category": collections.Counter(), "res": collections.Counter(), "words": [], "n": 0, "refusal": 0})
+    slices = collections.defaultdict(
+        lambda: {
+            "size": collections.Counter(),
+            "category": collections.Counter(),
+            "res": collections.Counter(),
+            "words": [],
+            "n": 0,
+            "refusal": 0,
+        }
+    )
     path = ROOT / "evals/grounding/own.jsonl"
     if not path.exists():
         return {}
@@ -76,7 +86,15 @@ def own_tasks():
         starts += any(s["type"] in ("download", "open", "copy_fixture", "write_file") for s in task.get("config", []))
         for func in funcs:
             families[task.get("checker_family") or checker_family(func)] += 1
-    return {"n": n, "domain": share(domains), "family": share(families), "words": summary(lengths), "infeasible": infeasible / max(n, 1), "starts": starts / max(n, 1), "multi": multi / max(n, 1)}
+    return {
+        "n": n,
+        "domain": share(domains),
+        "family": share(families),
+        "words": summary(lengths),
+        "infeasible": infeasible / max(n, 1),
+        "starts": starts / max(n, 1),
+        "multi": multi / max(n, 1),
+    }
 
 
 def main():
@@ -97,7 +115,9 @@ def main():
         if "category" in ref:
             reference = {k: v for k, v in ref["category"].items() if k != "refusal"}
             total = sum(reference.values())
-            d = table(f"GROUNDING instruction category, {mine} vs {theirs}", share(s["category"]), {k: v / total for k, v in reference.items()})
+            d = table(
+                f"GROUNDING instruction category, {mine} vs {theirs}", share(s["category"]), {k: v / total for k, v in reference.items()}
+            )
             worst.append((d, f"{mine} category"))
             print(f"  refusal share: ours {s['refusal'] / s['n']:.1%}, public {ref['refusal_share']:.1%}")
         print(f"  instruction words: ours {summary(s['words'])}, public {ref['instruction_words']}")

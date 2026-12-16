@@ -2,8 +2,12 @@
 """State getters for evaluators: read facts out of OpenDocument files and
 Chromium's Preferences. Each prints one short line; a missing file or
 property prints nothing, so the metric simply fails."""
-import json, os, sys, zipfile
+
+import json
+import os
+import sys
 import xml.etree.ElementTree as ET
+import zipfile
 
 NS = {
     "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
@@ -95,14 +99,116 @@ def slides(path):
 def jsonc(path):
     """Settings files may carry // comments and trailing commas."""
     import re
+
     text = open(os.path.expanduser(path)).read()
-    text = re.sub(r'("(?:[^"\\\\]|\\\\.)*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", text, flags=re.S)
+    text = re.sub(r'("(?:[^"\\\\]|\\\\.)*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", text, flags=re.DOTALL)
     return json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
 
 
 def rows(path, sheet=0):
     table = list(part(path, "content.xml").iter(q("table:table")))[sheet]
     return table, [r for r in table.iter(q("table:table-row"))]
+
+
+def clock(path):
+    """Read a drawn clock face: "H:MM", or what is missing. Marks are whatever differs from the corner's shade."""
+    import math
+    import subprocess
+
+    raw = subprocess.run(
+        [
+            "convert",
+            os.path.expanduser(path) + "[0]",
+            "-background",
+            "white",
+            "-alpha",
+            "remove",
+            "-colorspace",
+            "Gray",
+            "-depth",
+            "8",
+            "pgm:-",
+        ],
+        capture_output=True,
+    ).stdout
+    head = raw.split(b"\n", 3)
+    if len(head) < 4 or head[0] != b"P5":
+        return "no image"
+    w, h = (int(v) for v in head[1].split())
+    data = head[3]
+    marks = [abs(v - data[0]) > 60 for v in data]
+    xs = [i % w for i, m in enumerate(marks) if m]
+    ys = [i // w for i, m in enumerate(marks) if m]
+    if len(xs) < 50:
+        return "blank"
+
+    def near(x, y):  # a mark within a pixel of the point
+        x, y = int(round(x)), int(round(y))
+        return any(0 <= x + i < w and 0 <= y + j < h and marks[(y + j) * w + x + i] for i in (-1, 0, 1) for j in (-1, 0, 1))
+
+    def ray(cx, cy, degrees):  # clockwise from straight up, as on a clock
+        a = math.radians(degrees)
+        return lambda r: near(cx + r * math.sin(a), cy - r * math.cos(a))
+
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    reach = math.hypot(max(xs) - min(xs), max(ys) - min(ys)) / 2 + 2
+    rim = []
+    for degrees in range(0, 360, 5):
+        on = ray(cx, cy, degrees)
+        rim.append(next((r / 2 for r in range(int(reach * 2), 0, -1) if on(r / 2)), 0))
+    radius = sorted(rim)[len(rim) // 2]
+    if radius < min(w, h) * 0.1 or sum(abs(r - radius) <= radius * 0.15 for r in rim) < len(rim) * 0.9:
+        return "no ring"
+
+    def hands(ox, oy, step):  # (length, direction) of each line that leaves the point
+        lengths = []
+        for degrees in range(0, 360, step):
+            on = ray(ox, oy, degrees)
+            r, missed = radius * 0.12, 0
+            while r < radius * 0.85 and missed < 3:
+                missed = 0 if on(r) else missed + 1
+                r += 1
+            lengths.append(r - missed if r - missed >= radius * 0.3 else 0)
+        found, n = [], len(lengths)
+        start = next((i for i in range(n) if not lengths[i]), None)
+        if start is None:
+            return []
+        i = 0
+        while i < n:
+            if lengths[(start + i) % n]:
+                run = []
+                while lengths[(start + i) % n]:
+                    run.append((start + i) % n)
+                    i += 1
+                top = max(lengths[k] for k in run)
+                best = [k for k in run if lengths[k] >= top - 1]
+                found.append((top, best[len(best) // 2] * step))
+            i += 1
+        # A hand drawn as an outline is two edges a few degrees apart: read them as one.
+        merged = []
+        for length, at in sorted(found, key=lambda f: f[1]):
+            if merged and at - merged[-1][1] <= 15:
+                merged[-1] = (max(length, merged[-1][0]), (at + merged[-1][1]) / 2)
+            else:
+                merged.append((length, at))
+        if len(merged) > 1 and merged[0][1] + 360 - merged[-1][1] <= 15:
+            length, at = merged.pop()
+            merged[0] = (max(length, merged[0][0]), ((at - 360 + merged[0][1]) / 2) % 360)
+        return merged
+
+    # The hands meet where the drawer put the centre, which need not be the middle of the ring.
+    spots = [(cx + i * radius * 0.03, cy + j * radius * 0.03) for i in range(-5, 6) for j in range(-5, 6)]
+    spots.sort(key=lambda s: abs(s[0] - cx) + abs(s[1] - cy))
+    best = max(spots, key=lambda s: (lambda f: (min(len(f), 2), sum(sorted(x[0] for x in f)[-2:])))(hands(s[0], s[1], 6)))
+    found = sorted(hands(best[0], best[1], 1))
+    if len(found) != 2:
+        return "ring with %d hands" % len(found)
+    (short, hour_at), (long, minute_at) = found
+    if long < short * 1.15:
+        return "hands the same length"
+    minute = round(minute_at / 6) % 60
+    hour = round((hour_at - minute / 2) / 30) % 12 or 12
+    return "%d:%02d" % (hour, minute)
 
 
 def main():
@@ -152,6 +258,7 @@ def main():
         print("yes" if found else "no")
     elif cmd == "csv-norm":  # FILE: rows joined by "|", numbers normalized ("$289.00" -> 289)
         import csv
+
         out = []
         for row in csv.reader(open(os.path.expanduser(args[0]))):
             cells = []
@@ -181,7 +288,9 @@ def main():
                 value = line.strip().split("=", 1)[1]
         print(value)
     elif cmd == "image-size":  # FILE: WIDTHxHEIGHT, read by ImageMagick; XCF read from its header
-        import struct, subprocess
+        import struct
+        import subprocess
+
         path = os.path.expanduser(args[0])
         if path.endswith(".xcf"):
             head = open(path, "rb").read(22)
@@ -190,11 +299,22 @@ def main():
             print(subprocess.run(["identify", "-format", "%wx%h", path + "[0]"], capture_output=True, text=True).stdout)
     elif cmd == "pixel":  # FILE XFRACTION YFRACTION: red, blue, white, gray or other
         import subprocess
+
         fx = "%%[fx:int(255*p{w*%s,h*%s}.r)] %%[fx:int(255*p{w*%s,h*%s}.g)] %%[fx:int(255*p{w*%s,h*%s}.b)]" % ((args[1], args[2]) * 3)
-        out = subprocess.run(["convert", os.path.expanduser(args[0]) + "[0]", "-format", fx, "info:"], capture_output=True, text=True).stdout
+        out = subprocess.run(
+            ["convert", os.path.expanduser(args[0]) + "[0]", "-format", fx, "info:"], capture_output=True, text=True
+        ).stdout
         r, g, b = (int(v) for v in out.split())
         spread = max(r, g, b) - min(r, g, b)
         print("white" if min(r, g, b) > 230 else "gray" if spread < 12 else "red" if r > b + 60 else "blue" if b > r + 60 else "other")
+    elif cmd == "game-tile":  # FILE TILE: "reached" once the game's highest tile is at least TILE
+        try:
+            best = int(json.load(open(os.path.expanduser(args[0])))["best_tile"])
+        except (OSError, ValueError, KeyError):
+            best = 0
+        print("reached" if best >= int(args[1]) else "highest tile %d" % best)
+    elif cmd == "clock":  # FILE: the time a drawn clock face shows, or what it lacks
+        print(clock(args[0]))
     elif cmd == "image-count":  # FILE: pictures embedded in a text document
         print(sum(1 for _ in part(args[0], "content.xml").iter(q("draw:image"))))
     elif cmd == "sheet":  # FILE NAME: a sheet's filled cells, rows joined by "|", numbers by value

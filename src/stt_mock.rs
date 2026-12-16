@@ -25,12 +25,7 @@ pub async fn serve_one(listener: TcpListener, seen: Arc<Mutex<Seen>>, transcript
     let callback = move |request: &Request, response: Response| {
         let mut s = record.lock().unwrap();
         s.path_and_query = request.uri().path_and_query().map(|p| p.to_string()).unwrap_or_default();
-        s.authorization = request
-            .headers()
-            .get("Authorization")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default()
-            .to_string();
+        s.authorization = request.headers().get("Authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
         Ok(response)
     };
     let mut socket = tokio_tungstenite::accept_hdr_async(tcp, callback).await.unwrap();
@@ -71,4 +66,3 @@ pub async fn serve_one(listener: TcpListener, seen: Arc<Mutex<Seen>>, transcript
         }
     }
 }
-

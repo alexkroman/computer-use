@@ -1,8 +1,9 @@
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use cua::agent::{run_task, AgentConfig, Outcome};
+use cua::agent::{run_task, AgentConfig, Answer, AskUser, Outcome};
 use cua::llm::{Llm, LlmConfig};
 use cua::stt::SttConfig;
+use cua::tts::{Tts, TtsConfig};
 use cua::voice::{self, VoiceOptions};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,6 +53,15 @@ enum Command {
         port: u16,
         /// The transcript every session reports.
         transcript: Vec<String>,
+    },
+    /// Show what the model would do first on a saved screenshot, without acting.
+    #[command(hide = true)]
+    Plan {
+        image: PathBuf,
+        /// Which platform's prompt to use: linux or macos.
+        #[arg(long, default_value = "macos")]
+        platform: String,
+        task: Vec<String>,
     },
     /// Save a screenshot, to check screen-capture permission.
     Screenshot { path: PathBuf },
@@ -120,6 +130,39 @@ fn agent_config(cli: &Cli) -> AgentConfig {
     AgentConfig { max_steps: cli.max_steps, run_dir: cli.out.clone(), ..AgentConfig::default() }
 }
 
+/// Asks the agent's questions on the terminal; an empty line or end of
+/// input means no answer.
+struct Terminal;
+
+impl AskUser for Terminal {
+    fn ask(&mut self, _question: &str, secret: bool) -> Answer {
+        Box::pin(async move {
+            eprint!("   your answer{} (empty to stop): ", if secret { ", not shown as you type" } else { "" });
+            let line = tokio::task::spawn_blocking(move || {
+                // Turn off terminal echo for a password or code.
+                let stty = |arg: &str| {
+                    let _ = std::process::Command::new("stty").arg(arg).stdin(std::process::Stdio::inherit()).status();
+                };
+                if secret {
+                    stty("-echo");
+                }
+                let mut line = String::new();
+                let read = std::io::stdin().read_line(&mut line).ok().map(|_| line);
+                if secret {
+                    stty("echo");
+                    eprintln!();
+                }
+                read
+            })
+            .await
+            .ok()
+            .flatten()?;
+            let line = line.trim().to_string();
+            (!line.is_empty()).then_some(line)
+        })
+    }
+}
+
 /// Ctrl-C cancels the running task; a second one exits.
 fn cancel_on_ctrl_c() -> Arc<AtomicBool> {
     let cancel = Arc::new(AtomicBool::new(false));
@@ -156,7 +199,7 @@ async fn main() -> Result<()> {
             let llm = llm_from(&cli)?;
             let mut computer = cua::computer::local()?;
             let cancel = cancel_on_ctrl_c();
-            let result = run_task(&llm, computer.as_mut(), &task, &agent_config(&cli), &cancel).await;
+            let result = run_task(&llm, computer.as_mut(), &task, &agent_config(&cli), &cancel, &mut Terminal).await;
             println!("{:?} in {} steps, {:.1}s", result.outcome, result.steps, result.seconds);
             if !matches!(result.outcome, Outcome::Done { .. }) {
                 std::process::exit(1);
@@ -176,6 +219,7 @@ async fn main() -> Result<()> {
             let options = VoiceOptions {
                 wake_word: wake_word.clone(),
                 speak: *speak,
+                tts: std::sync::Arc::new(Tts::new(TtsConfig::from_env())?),
                 max_commands: wav.as_ref().map(|_| 1),
             };
             voice::run(&llm, computer.as_mut(), stt, audio, &agent_config(&cli), options).await?;
@@ -210,6 +254,15 @@ async fn main() -> Result<()> {
             println!("{}x{} pixels, screen is {}x{} points → {}", shot.width(), shot.height(), size.0, size.1, path.display());
         }
         Command::Doctor => doctor(&cli).await?,
+        Command::Plan { image, platform, task } => {
+            let shot = image::open(image).with_context(|| format!("reading {}", image.display()))?.to_rgb8();
+            let decision = cua::agent::first_action(&llm_from(&cli)?, &shot, platform, &task.join(" "), 0).await?;
+            println!("Thought: {}", decision.thought);
+            println!("1. {:?}", decision.action);
+            for (i, (_, action)) in decision.more.iter().enumerate() {
+                println!("{}. {action:?}", i + 2);
+            }
+        }
         Command::Ground { set, jobs, limit, platform, image_edge } => {
             let options = cua::ground::Options {
                 jobs: *jobs,
@@ -259,6 +312,27 @@ fn pointer_round_trip(computer: &mut dyn cua::computer::Computer) -> Result<Stri
     Ok(format!("moved to {target:?} and back to {start:?}"))
 }
 
+/// Records a moment of audio. Without Microphone permission macOS does not
+/// fail: it hands over digital silence, so `voice` would wait forever for
+/// speech. Even a quiet room never reads exactly zero on a working mic.
+#[cfg(target_os = "macos")]
+async fn microphone_check() -> Result<String> {
+    let mut rx = cua::audio::microphone()?;
+    let (mut samples, mut peak) = (0usize, 0i32);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(1500);
+    while let Ok(Some(chunk)) = tokio::time::timeout_at(deadline, rx.recv()).await {
+        samples += chunk.len();
+        peak = chunk.iter().fold(peak, |p, s| p.max((*s as i32).abs()));
+    }
+    if samples == 0 {
+        bail!("no audio arrived in 1.5 s");
+    }
+    if peak == 0 {
+        bail!("only digital silence: allow this terminal in System Settings › Privacy & Security › Microphone, then restart it");
+    }
+    Ok(format!("{:.1}s of audio, peak level {:.0}%", samples as f64 / 16_000.0, peak as f64 * 100.0 / i16::MAX as f64))
+}
+
 async fn doctor(cli: &Cli) -> Result<()> {
     let mut ok = true;
     let mut check = |name: &str, result: Result<String>| match result {
@@ -287,17 +361,23 @@ async fn doctor(cli: &Cli) -> Result<()> {
         Err(e) => check("input control", Err(e)),
     }
     let llm = llm_from(cli)?;
-    let reply = llm
-        .complete(&[serde_json::json!({"role": "user", "content": "Reply with the single word: ready"})])
-        .await;
-    check(
-        &format!("model {}", llm.config.model),
-        reply.map(|c| format!("answered {:?} via {}", c.content.trim(), c.provider)),
-    );
+    let reply = llm.complete(&[serde_json::json!({"role": "user", "content": "Reply with the single word: ready"})]).await;
+    check(&format!("model {}", llm.config.model), reply.map(|c| format!("answered {:?} via {}", c.content.trim(), c.provider)));
+    #[cfg(target_os = "macos")]
+    check("microphone", microphone_check().await);
     let stt = SttConfig::from_env();
     check(
         "AssemblyAI key",
-        if stt.api_key.is_empty() { Err(anyhow::anyhow!("ASSEMBLYAI_API_KEY is not set")) } else { Ok(format!("set, model {}", stt.model)) },
+        if stt.api_key.is_empty() {
+            Err(anyhow::anyhow!("ASSEMBLYAI_API_KEY is not set"))
+        } else {
+            Ok(format!("set, model {}", stt.model))
+        },
+    );
+    let tts = Tts::new(TtsConfig::from_env())?;
+    check(
+        "text-to-speech",
+        tts.synthesize("Ready.").await.map(|wav| format!("{} answered with {} KB of audio", tts.config.model, wav.len() / 1024)),
     );
     if !ok {
         std::process::exit(1);
@@ -313,7 +393,7 @@ async fn bench_all(cli: &Cli, tasks_dir: &std::path::Path, filter: Option<&str>,
     for path in find_tasks(tasks_dir)? {
         let task = load_task(&path)?;
         let name = format!("{}/{}", task.domain, task.id);
-        let wanted = filter.map_or(true, |f| f.split(',').any(|part| name.contains(part.trim())));
+        let wanted = filter.is_none_or(|f| f.split(',').any(|part| name.contains(part.trim())));
         if wanted {
             for run in 0..repeat.max(1) {
                 queue.push((path.clone(), name.clone(), run));
@@ -341,7 +421,8 @@ async fn bench_all(cli: &Cli, tasks_dir: &std::path::Path, filter: Option<&str>,
             loop {
                 let next = queue.lock().expect("queue lock").pop();
                 let Some((index, (path, name, run))) = next else { break };
-                let dir = out_root.join(format!("{}{}", name.replace('/', "__"), if run > 0 { format!("__r{run}") } else { String::new() }));
+                let dir =
+                    out_root.join(format!("{}{}", name.replace('/', "__"), if run > 0 { format!("__r{run}") } else { String::new() }));
                 let output = tokio::process::Command::new(&exe)
                     .arg("bench-one")
                     .arg(&path)

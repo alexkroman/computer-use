@@ -3,9 +3,9 @@ name: ci
 on:
   pull_request:
   push:
-    # The repository has no main branch yet, so there is nothing to open a
-    # pull request against: run on the working branches too.
-    branches: [main, "claude/**"]
+    # Branches are tested through their pull request; testing the push as
+    # well ran every job twice and doubled the wait for a Mac runner.
+    branches: [main]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -15,6 +15,16 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: pipx install ruff
+      # Tools the runner lacks (shfmt, swift-format) are skipped by the script.
+      - run: scripts/lint.sh
+
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

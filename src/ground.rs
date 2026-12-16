@@ -52,7 +52,7 @@ pub fn load(manifest: &Path) -> Result<Vec<Item>> {
 
 /// Even-odd ray casting over a flat `[x, y, x, y, ...]` outline.
 pub fn in_polygon(outline: &[f64], x: f64, y: f64) -> bool {
-    let points: Vec<(f64, f64)> = outline.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+    let points: Vec<(f64, f64)> = outline.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect();
     let mut inside = false;
     let mut j = points.len().wrapping_sub(1);
     for i in 0..points.len() {
@@ -71,9 +71,7 @@ pub fn in_polygon(outline: &[f64], x: f64, y: f64) -> bool {
 /// that is not there.
 pub fn judge(item: &Item, action: &Result<Action, String>, size: (u32, u32)) -> (bool, Option<(f64, f64)>) {
     let click = match action {
-        Ok(Action::Click { at, .. }) | Ok(Action::MouseMove { at }) => {
-            Some((at.0 / 1000.0 * size.0 as f64, at.1 / 1000.0 * size.1 as f64))
-        }
+        Ok(Action::Click { at, .. }) | Ok(Action::MouseMove { at }) => Some((at.0 / 1000.0 * size.0 as f64, at.1 / 1000.0 * size.1 as f64)),
         _ => None,
     };
     let correct = match (item.kind.as_str(), click) {
@@ -116,7 +114,9 @@ call terminate with status \"failure\" instead.",
             let (correct, click) = judge(&item, &decision.action, shot.dimensions());
             scored.correct = correct;
             scored.click = click;
-            scored.said = decision.call_json.to_string();
+            // With no call to show, what it wrote instead says why.
+            scored.said =
+                if decision.call_json.is_null() { format!("no call: {}", decision.thought) } else { decision.call_json.to_string() };
         }
         Err(e) => scored.said = format!("error: {e:#}"),
     }
@@ -145,7 +145,7 @@ pub async fn run(llm: &Llm, manifest: &Path, options: &Options) -> Result<f64> {
         .buffer_unordered(options.jobs.max(1));
     while let Some(scored) = stream.next().await {
         results.push(scored);
-        if results.len() % 25 == 0 {
+        if results.len().is_multiple_of(25) {
             let right = results.iter().filter(|r| r.correct).count();
             eprintln!("  {}/{total}  {:.1}%", results.len(), 100.0 * right as f64 / results.len() as f64);
         }

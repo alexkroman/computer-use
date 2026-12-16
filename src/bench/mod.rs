@@ -10,7 +10,7 @@
 pub mod eval;
 pub mod sandbox;
 
-use crate::agent::{run_task, AgentConfig, Outcome};
+use crate::agent::{run_task, AgentConfig, NoOne, Outcome};
 use crate::computer::linux::X11Computer;
 use crate::llm::Llm;
 use anyhow::{Context, Result};
@@ -51,6 +51,9 @@ pub struct Task {
     #[serde(default)]
     pub config: Vec<Step>,
     pub evaluator: Evaluator,
+    /// A step limit of the task's own, for one that needs more turns than the run allows (a game).
+    #[serde(default)]
+    pub max_steps: Option<usize>,
     /// Filled in from the file's directory name.
     #[serde(skip)]
     pub domain: String,
@@ -70,11 +73,7 @@ pub struct TaskResult {
 pub fn load_task(path: &Path) -> Result<Task> {
     let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let mut task: Task = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
-    task.domain = path
-        .parent()
-        .and_then(Path::file_name)
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "misc".into());
+    task.domain = path.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "misc".into());
     Ok(task)
 }
 
@@ -132,23 +131,30 @@ pub async fn run_one(llm: &Llm, task: &Task, options: &OneOptions) -> TaskResult
         result.detail = format!("config failed: {e:#}");
         return result;
     }
-    let mut computer = X11Computer::new(sandbox.display.clone());
+    let mut computer = match X11Computer::new(sandbox.display.clone()) {
+        Ok(computer) => computer,
+        Err(e) => {
+            result.detail = format!("display failed: {e:#}");
+            return result;
+        }
+    };
     computer.env = sandbox.env();
     computer.prefix = sandbox.prefix.clone();
     let config = AgentConfig {
-        max_steps: options.max_steps,
+        max_steps: task.max_steps.unwrap_or(options.max_steps),
         run_dir: Some(options.out_dir.clone()),
         verbose: options.verbose,
         home: Some(sandbox.home.display().to_string()),
         ..AgentConfig::default()
     };
     let cancel = AtomicBool::new(false);
-    let run = run_task(llm, &mut computer, &task.instruction, &config, &cancel).await;
+    let run = run_task(llm, &mut computer, &task.instruction, &config, &cancel, &mut NoOne).await;
     result.steps = run.steps;
     result.seconds = run.seconds;
     result.outcome = match &run.outcome {
         Outcome::Done { .. } => "Done".into(),
         Outcome::Infeasible => "Infeasible".into(),
+        Outcome::NeedsUser { question } => format!("NeedsUser: {question}"),
         Outcome::MaxSteps => "MaxSteps".into(),
         Outcome::Cancelled => "Cancelled".into(),
         Outcome::Error(e) => format!("Error: {e}"),
@@ -162,10 +168,7 @@ pub async fn run_one(llm: &Llm, task: &Task, options: &OneOptions) -> TaskResult
         }
         Err(e) => result.detail = format!("evaluator error: {e:#}"),
     }
-    let _ = std::fs::write(
-        options.out_dir.join("result.json"),
-        serde_json::to_string_pretty(&result).unwrap_or_default(),
-    );
+    let _ = std::fs::write(options.out_dir.join("result.json"), serde_json::to_string_pretty(&result).unwrap_or_default());
     result
 }
 

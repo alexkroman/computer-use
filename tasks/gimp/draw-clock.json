@@ -1,0 +1,38 @@
+{
+  "id": "draw-clock",
+  "snapshot": "gimp",
+  "instruction": "Draw a simple clock face on the blank canvas that is open in GIMP: a black circle outline, and two straight black hands that start at its centre, a short hour hand and a longer minute hand, showing three o'clock. Then overwrite clock.png with the drawing.",
+  "source": "authored for this suite, in the style of OSWorld-Verified",
+  "config": [
+    {
+      "type": "execute",
+      "parameters": {
+        "command": "mkdir -p ~/Pictures && convert -size 600x600 xc:white ~/Pictures/clock.png"
+      }
+    },
+    {
+      "type": "launch",
+      "parameters": {
+        "command": "gimp ~/Pictures/clock.png",
+        "wait": 15
+      }
+    }
+  ],
+  "related_apps": [
+    "gimp"
+  ],
+  "checker_family": "pdf/image/media file",
+  "evaluator": {
+    "func": "exact_match",
+    "result": {
+      "type": "vm_command_line",
+      "command": "python3 $CUA_FIXTURES/inspect.py clock ~/Pictures/clock.png"
+    },
+    "expected": {
+      "type": "rule",
+      "rules": {
+        "expected": "3:00"
+      }
+    }
+  }
+}

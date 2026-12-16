@@ -8,6 +8,7 @@ description = "Voice-driven computer-use agent (Qwen via OpenRouter + AssemblyAI
 anyhow = "1"
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
+fast_image_resize = { version = "5", features = ["image"] }
 futures-util = "0.3"
 hound = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
@@ -17,13 +18,21 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "time", "sync", "fs", "net", "signal", "io-util"] }
 tokio-tungstenite = { version = "0.30", features = ["native-tls"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 enigo = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13"
+
+[target.'cfg(target_os = "macos")'.dependencies]
 cpal = "0.18"
 core-graphics = "0.25.0"
+core-foundation = "0.10"
 
+# Image resizing and PNG encoding run every step, partly as generic code
+# compiled in this crate; unoptimized they cost most of a second a screenshot.
 [profile.dev]
-opt-level = 1
+opt-level = 3
 debug = 0
 
 [profile.release]

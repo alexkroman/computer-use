@@ -12,6 +12,7 @@ public sets are hardest on.
 Writes real.jsonl, copies the screenshots into data/own/, and rewrites
 suite.jsonl (the generated scenes plus these).
 """
+
 import argparse
 import json
 import random
@@ -22,8 +23,22 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RAW = HERE / "data" / "real-raw"
 CLICKABLE = {
-    "push button", "toggle button", "menu", "menu item", "check menu item", "radio menu item", "check box",
-    "radio button", "combo box", "page tab", "spin button", "entry", "list item", "tree item", "slider", "push button menu",
+    "push button",
+    "toggle button",
+    "menu",
+    "menu item",
+    "check menu item",
+    "radio menu item",
+    "check box",
+    "radio button",
+    "combo box",
+    "page tab",
+    "spin button",
+    "entry",
+    "list item",
+    "tree item",
+    "slider",
+    "push button menu",
 }
 
 
@@ -63,13 +78,18 @@ def repair_libreoffice(scene):
     while grew:  # the rows stacked under the first one, and bars sharing a row
         grew = False
         for b in bars:
-            if b not in wrong and any(abs(b["box"][1] - w["box"][3]) <= 2 or abs(b["box"][1] - w["box"][1]) <= 2 for w in wrong) \
-                    and b["box"][1] < scene["size"][1] * 0.3:
+            if (
+                b not in wrong
+                and any(abs(b["box"][1] - w["box"][3]) <= 2 or abs(b["box"][1] - w["box"][1]) <= 2 for w in wrong)
+                and b["box"][1] < scene["size"][1] * 0.3
+            ):
                 wrong.append(b)
                 grew = True
     areas = [list(b["box"]) for b in wrong]
     for n in nodes:
-        if "tool bar" in n["chain"] and any(a[0] <= n["box"][0] and n["box"][2] <= a[2] and a[1] <= n["box"][1] and n["box"][3] <= a[3] for a in areas):
+        if "tool bar" in n["chain"] and any(
+            a[0] <= n["box"][0] and n["box"][2] <= a[2] and a[1] <= n["box"][1] and n["box"][3] <= a[3] for a in areas
+        ):
             n["box"] = [n["box"][0], n["box"][1] + shift, n["box"][2], n["box"][3] + shift]
 
 
@@ -88,7 +108,12 @@ def candidates(scene):
         # An open menu covers whatever is under it.
         items = [n for n in nodes if n["role"] in ("menu item", "check menu item", "radio menu item")]
         if items:
-            cover = [min(n["box"][0] for n in items), min(n["box"][1] for n in items), max(n["box"][2] for n in items), max(n["box"][3] for n in items)]
+            cover = [
+                min(n["box"][0] for n in items),
+                min(n["box"][1] for n in items),
+                max(n["box"][2] for n in items),
+                max(n["box"][3] for n in items),
+            ]
             nodes = [n for n in nodes if n in items or not overlaps(n["box"], cover)]
     # One answer per instruction: a label used twice on the screen is dropped.
     seen = {}
@@ -101,7 +126,9 @@ def describe(node, rng):
     role, name = node["role"], node["label"]
     in_toolbar = "tool bar" in node["chain"][:-1]
     if role in ("push button", "toggle button", "push button menu") and in_toolbar:
-        return "element_recognition", rng.choice([f'Click the "{name}" button in the toolbar', f'Use the toolbar button for "{name}"', f"{name} (toolbar button)"])
+        return "element_recognition", rng.choice(
+            [f'Click the "{name}" button in the toolbar', f'Use the toolbar button for "{name}"', f"{name} (toolbar button)"]
+        )
     if role in ("push button", "toggle button", "push button menu"):
         return "text_matching", f'Click the "{name}" button'
     if role == "menu":
@@ -145,14 +172,31 @@ def main():
         chosen = icons + other[: args.per_scene - len(icons)]
         base = {"source": "own-real", "image": image, "size": scene["size"], "app": scene["name"].split("-")[0]}
         for k, (node, category, instruction) in enumerate(chosen):
-            out.append({"id": f"real-{scene['name']}-{k}", **base, "group": category, "instruction": instruction, "kind": "box", "box": node["box"], "role": node["role"]})
+            out.append(
+                {
+                    "id": f"real-{scene['name']}-{k}",
+                    **base,
+                    "group": category,
+                    "instruction": instruction,
+                    "kind": "box",
+                    "box": node["box"],
+                    "role": node["role"],
+                }
+            )
         present = {clean(n["name"]).lower() for n in scene["nodes"]}
         absent = [name for name in toolbar_names if name.lower() not in present]
         if absent and rng.random() < 0.09 * args.per_scene:
-            out.append({"id": f"real-{scene['name']}-absent", **base, "group": "refusal", "instruction": f'Click the "{rng.choice(absent)}" button in the toolbar', "kind": "refusal"})
+            out.append(
+                {
+                    "id": f"real-{scene['name']}-absent",
+                    **base,
+                    "group": "refusal",
+                    "instruction": f'Click the "{rng.choice(absent)}" button in the toolbar',
+                    "kind": "refusal",
+                }
+            )
     with open(HERE / "real.jsonl", "w") as f:
-        for item in out:
-            f.write(json.dumps(item, ensure_ascii=False) + "\n")
+        f.writelines(json.dumps(item, ensure_ascii=False) + "\n" for item in out)
     generated = (HERE / "own.jsonl").read_text() if (HERE / "own.jsonl").exists() else ""
     (HERE / "suite.jsonl").write_text(generated + (HERE / "real.jsonl").read_text())
     groups = {}

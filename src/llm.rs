@@ -21,9 +21,12 @@ pub struct LlmConfig {
 
 impl LlmConfig {
     pub const DEFAULT_MODEL: &'static str = "qwen/qwen3.8-27b";
-    /// Measured on a pointing probe: these return accurate click coordinates
-    /// at about a second a call.
-    pub const DEFAULT_PROVIDERS: &'static str = "modal,coreweave,nebius";
+    /// The one host used. On 16 real-window clicks at 2880 px it scored 15
+    /// at 1.7 s a call; Wafer and Nebius scored the same at 2.6 s and Modal
+    /// at 4.9 s, while Reka scored 11 and PrimeIntellect 3. Over nine tasks
+    /// it answered in 2.4 s a step against Modal's 4.2 s. Other hosts are
+    /// never fallen back to; list more in `CUA_PROVIDERS` to allow them.
+    pub const DEFAULT_PROVIDERS: &'static str = "coreweave";
     /// Cerebras returns wrong coordinates for this model on every prompt
     /// style tried (0/7 on the probe), so it is never used.
     pub const DEFAULT_IGNORE: &'static str = "cerebras";
@@ -38,8 +41,7 @@ impl LlmConfig {
                 .collect()
         };
         Self {
-            base_url: std::env::var("OPENROUTER_BASE_URL")
-                .unwrap_or_else(|_| "https://openrouter.ai/api/v1".to_string()),
+            base_url: std::env::var("OPENROUTER_BASE_URL").unwrap_or_else(|_| "https://openrouter.ai/api/v1".to_string()),
             // A sandbox proxy may inject the real key; any placeholder works there.
             api_key: std::env::var("OPENROUTER_API_KEY").unwrap_or_else(|_| "proxy-injected".to_string()),
             model: std::env::var("CUA_MODEL").unwrap_or_else(|_| Self::DEFAULT_MODEL.to_string()),
@@ -74,18 +76,21 @@ impl Llm {
         Ok(Self { config, client })
     }
 
-    fn body(&self, messages: &[Value]) -> Value {
+    fn body(&self, messages: &[Value], temperature: f32) -> Value {
         let c = &self.config;
         let mut body = json!({
             "model": c.model,
             "messages": messages,
             "max_tokens": c.max_tokens,
-            "temperature": c.temperature,
+            "temperature": temperature,
             "reasoning": {"effort": c.reasoning},
         });
         let mut provider = serde_json::Map::new();
         if !c.providers.is_empty() {
             provider.insert("order".into(), json!(c.providers));
+            // Other hosts of the same model click in the wrong place, so a
+            // busy list means a retry here, not a quiet reroute to one.
+            provider.insert("allow_fallbacks".into(), json!(false));
         }
         if !c.ignore_providers.is_empty() {
             provider.insert("ignore".into(), json!(c.ignore_providers));
@@ -96,14 +101,21 @@ impl Llm {
         body
     }
 
-    /// One chat completion, retried on transport errors, 429 and 5xx.
+    /// One chat completion, retried on transport errors, 429 and 5xx for
+    /// about half a minute: with one host and no fallback, a brief outage or
+    /// rate limit there would otherwise end the task.
     pub async fn complete(&self, messages: &[Value]) -> Result<Completion> {
-        let body = self.body(messages);
+        self.complete_at(messages, self.config.temperature).await
+    }
+
+    /// The same, at a temperature other than the configured one.
+    pub async fn complete_at(&self, messages: &[Value], temperature: f32) -> Result<Completion> {
+        let body = self.body(messages, temperature);
         let url = format!("{}/chat/completions", self.config.base_url.trim_end_matches('/'));
         let mut last = anyhow!("no attempt made");
-        for attempt in 0..5u32 {
+        for attempt in 0..8u32 {
             if attempt > 0 {
-                tokio::time::sleep(Duration::from_millis(700 * 2u64.pow(attempt - 1))).await;
+                tokio::time::sleep(Duration::from_millis((700 * 2u64.pow(attempt - 1)).min(6000))).await;
             }
             let sent = self.client.post(&url).bearer_auth(&self.config.api_key).json(&body).send().await;
             let response = match sent {
@@ -120,7 +132,14 @@ impl Llm {
             }
             if !status.is_success() {
                 last = anyhow!("OpenRouter {status}: {}", snippet(&text));
-                if status.is_client_error() && status.as_u16() != 429 && status.as_u16() != 408 {
+                // 404 is how OpenRouter says none of the listed hosts is
+                // available right now.
+                let transient = match status.as_u16() {
+                    404 => !self.config.providers.is_empty(),
+                    408 | 429 => true,
+                    _ => false,
+                };
+                if status.is_client_error() && !transient {
                     return Err(last);
                 }
                 continue;
@@ -136,7 +155,14 @@ impl Llm {
                 Ok(c) if c.content.trim().is_empty() && c.tool_calls.is_empty() => {
                     last = anyhow!("empty reply from {}", c.provider);
                 }
-                Ok(c) => return Ok(c),
+                Ok(c) => {
+                    // CUA_DEBUG_REPLY=1 prints each raw reply, for prompt work.
+                    if std::env::var("CUA_DEBUG_REPLY").is_ok_and(|v| v == "1") {
+                        let finish = value.pointer("/choices/0/finish_reason").cloned().unwrap_or_default();
+                        eprintln!("--- reply from {} (finish {finish}) ---\n{}\n---", c.provider, c.content);
+                    }
+                    return Ok(c);
+                }
                 Err(e) => last = e,
             }
         }
@@ -144,7 +170,7 @@ impl Llm {
     }
 }
 
-fn snippet(text: &str) -> String {
+pub(crate) fn snippet(text: &str) -> String {
     text.chars().take(300).collect()
 }
 
