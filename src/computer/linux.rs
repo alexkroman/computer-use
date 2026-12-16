@@ -66,7 +66,7 @@ impl Computer for X11Computer {
         }
         let little_endian = setup.image_byte_order == x11rb::protocol::xproto::ImageOrder::LSB_FIRST;
         let mut rgb = Vec::with_capacity(pixels * 3);
-        for pixel in image.data.chunks_exact(4) {
+        for pixel in image.data.as_chunks::<4>().0 {
             if little_endian {
                 rgb.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
             } else {
